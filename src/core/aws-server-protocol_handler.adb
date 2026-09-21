@@ -181,7 +181,7 @@ begin
                   Content_Type => "text/plain",
                   Message_Body => "HTTP/2 protocol is not supported");
 
-               exit For_Every_Request when not Send_Error_Answer;
+               raise Expectation_Failed;
             end if;
          end if;
 
