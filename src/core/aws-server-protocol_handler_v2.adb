@@ -476,8 +476,21 @@ is
       end if;
 
       declare
+         --  If the upload size limit is exceeded for a SOAP request, build an
+         --  appropriate error response. In standard HTTP request the body can
+         --  be downloaded on the callabck if needed and validated by the user
+         --  which is not possible during a SOAP request.
+
          R : Response.Data :=
-               Server.HTTP_Utils.Build_Answer (LA.Server.all, Status);
+               (if Stream.Upload_State = HTTP2.Stream.Upload_Oversize
+                  and then AWS.Status.Is_SOAP (Status)
+                then Response.Build
+                       (Status_Code  => Messages.S413,
+                        Content_Type => MIME.Text_Plain,
+                        Message_Body =>
+                          "Server upload size limit exceeded,"
+                          & " Content-Length :" & Stream.Content_Length'Image)
+                else Server.HTTP_Utils.Build_Answer (LA.Server.all, Status));
 
          procedure Add_Header (Name, Value : String) with Inline;
          --  Add header into response R

@@ -1,0 +1,11 @@
+------------------------------------------------------------------------------
+
+with "aws";
+
+project Client_Streaming is
+
+   for Source_Dirs use (".");
+
+   for Main use ("client_streaming.adb");
+
+end Client_Streaming;

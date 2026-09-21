@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2024, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -240,13 +240,40 @@ begin
 
                LA.Server.Slots.Mark_Phase (LA.Line, Client_Data);
 
-               if AWS.Status.Content_Length (Request)
-                  <= Stream_Element_Count
-                       (CNF.Upload_Size_Limit (LA.Server.Properties))
-               then
-                  Get_Message_Data
-                    (LA.Server.all, LA.Line, Request, LA.Expect_100);
-               end if;
+               declare
+                  CL  : constant Stream_Element_Count :=
+                          AWS.Status.Content_Length (Request);
+                  USL : constant Stream_Element_Count :=
+                          Stream_Element_Count
+                            (CNF.Upload_Size_Limit (LA.Server.Properties));
+               begin
+                  if CL > USL then
+                     if AWS.Status.Is_SOAP (Request) then
+                        --  If the upload size limit is exceeded for a SOAP
+                        --  request, build an appropriate error response. In
+                        --  standard HTTP request the body can be downloaded on
+                        --  the callabck if needed and validated by the user
+                        --  which is not possible during a SOAP request.
+
+                        Will_Close := True;
+
+                        Error_Answer :=
+                          Response.Build
+                            (Status_Code  => Messages.S413,
+                             Content_Type => MIME.Text_Plain,
+                             Message_Body =>
+                               "Server upload size limit exceeded,"
+                               & " Content-Length :"
+                               & CL'Image);
+
+                        raise Expectation_Failed;
+                     end if;
+
+                  else
+                     Get_Message_Data
+                       (LA.Server.all, LA.Line, Request, LA.Expect_100);
+                  end if;
+               end;
             end if;
 
             AWS.Status.Set.Keep_Alive (Request, not Will_Close);

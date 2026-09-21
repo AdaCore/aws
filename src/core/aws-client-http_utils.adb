@@ -2003,6 +2003,43 @@ package body AWS.Client.HTTP_Utils is
    end Read_Body;
 
    -----------------------
+   -- Read_Error_Body --
+   -----------------------
+
+   procedure Read_Error_Body
+     (Connection : HTTP_Connection;
+      Result     : in out Response.Data)
+   is
+      Answer : Response.Data;
+   begin
+      --  In streaming mode Get_Response reads the response header only and
+      --  leaves the body on the socket. Note that Transfer is set to None by
+      --  Get_Response once the body is read and to End_Response by Read_Some
+      --  as soon as all the data is read.
+
+      if Connection.Transfer /= None
+        and then Connection.Transfer /= End_Response
+      then
+         begin
+            Read_Body (Connection.Self.all, Answer, Store => True);
+         exception
+            when E : Net.Socket_Error =>
+               --  We are reading the body of an error response, do not mask
+               --  the error status code with a socket error, just keep what
+               --  has been read so far.
+
+               Debug_Exception (E);
+         end;
+
+         declare
+            Data : constant String := Response.Message_Body (Answer);
+         begin
+            Response.Set.Append_Body (Result, Data);
+         end;
+      end if;
+   end Read_Error_Body;
+
+   -----------------------
    -- Read_Parse_Header --
    -----------------------
 
