@@ -178,7 +178,7 @@ begin
             else
                Error_Answer := Response.Build
                  (Status_Code  => Messages.S505,
-                  Content_Type => "text/plain",
+                  Content_Type => MIME.Text_Plain,
                   Message_Body => "HTTP/2 protocol is not supported");
 
                raise Expectation_Failed;
@@ -230,7 +230,7 @@ begin
 
                      Error_Answer := Response.Build
                        (Status_Code  => Messages.S417,
-                        Content_Type => "text/plain",
+                        Content_Type => MIME.Text_Plain,
                         Message_Body =>
                           "Unknown Expect header value " & Expect);
 
@@ -306,7 +306,7 @@ begin
             else
                Error_Answer := Response.Build
                  (Status_Code  => Messages.S400,
-                  Content_Type => "text/plain",
+                  Content_Type => MIME.Text_Plain,
                   Message_Body => Exception_Message (E));
 
                LA.Server.Slots.Mark_Phase (LA.Line, Server_Response);
@@ -328,7 +328,7 @@ begin
             if First_Line then
                Error_Answer := Response.Build
                  (Status_Code  => Messages.S414,
-                  Content_Type => "text/plain",
+                  Content_Type => MIME.Text_Plain,
                   Message_Body => Exception_Message (E));
 
             elsif
@@ -337,13 +337,13 @@ begin
             then
                Error_Answer := Response.Build
                  (Status_Code  => Messages.S403,
-                  Content_Type => "text/plain",
+                  Content_Type => MIME.Text_Plain,
                   Message_Body => Exception_Message (E));
 
             else
                Error_Answer := Response.Build
                  (Status_Code  => Messages.S400,
-                  Content_Type => "text/plain",
+                  Content_Type => MIME.Text_Plain,
                   Message_Body => Exception_Message (E));
             end if;
 
