@@ -63,6 +63,11 @@ package AWS.HTTP2.Stream is
 
    Undefined : constant Object;
 
+   subtype Content_Length_Type is
+     Stream_Element_Offset range -1 .. Stream_Element_Offset'Last;
+
+   Undefined_Length : constant Content_Length_Type := -1;
+
    function Is_Defined (Self : Object) return Boolean;
 
    function "<" (Left, Right : Object) return Boolean;
@@ -132,6 +137,10 @@ package AWS.HTTP2.Stream is
      with Pre => Self.Is_Defined;
    --  Set the window size for this frame (set via the Window_Update frame)
 
+   function Content_Length (Self : Object) return Content_Length_Type
+     with Pre => Self.Is_Defined;
+   --  Returns the content length of the stream
+
    function Bytes_Sent (Self : Object) return Stream_Element_Count
      with Pre => Self.Is_Defined;
    --  Number of payload bytes send over this stream
@@ -161,11 +170,6 @@ package AWS.HTTP2.Stream is
    --  Returns error detail
 
 private
-
-   subtype Content_Length_Type is
-     Stream_Element_Offset range -1 .. Stream_Element_Offset'Last;
-
-   Undefined_Length : constant Content_Length_Type := -1;
 
    type Object is tagged record
       Sock                : AWS.Net.Socket_Access;
@@ -226,5 +230,8 @@ private
 
    function Error_Detail (Self : Object) return Error_Details is
      (Self.Error_Detail);
+
+   function Content_Length (Self : Object) return Content_Length_Type is
+     (Self.Content_Length);
 
 end AWS.HTTP2.Stream;
