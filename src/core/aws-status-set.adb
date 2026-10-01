@@ -461,9 +461,10 @@ package body AWS.Status.Set is
    ---------------
 
    procedure Read_Body
-     (Socket   : Net.Socket_Type'Class;
-      D        : in out Data;
-      Boundary : String := "")
+     (Socket            : Net.Socket_Type'Class;
+      D                 : in out Data;
+      Upload_Size_Limit : Stream_Element_Count;
+      Boundary          : String := "")
    is
       procedure Read_Whole_Body;
       --  Read the whole body (Content_Length octets)
@@ -478,6 +479,23 @@ package body AWS.Status.Set is
          --  Read a chunk of data of the given Size, the corresponding data is
          --  added into the Binary_Data.
 
+         procedure Check_Size with Inline;
+         --  Raise Constraint_Error if the size exceeds the upload limit
+
+         ----------------
+         -- Check_Size --
+         ----------------
+
+         procedure Check_Size is
+         begin
+            if D.Binary_Data.Size > Upload_Size_Limit then
+               raise Storage_Error
+                 with "Server upload size limit exceeded,"
+                   & " Content-Length :"
+                   & Stream_Element_Offset'Image (D.Binary_Data.Size);
+            end if;
+         end Check_Size;
+
          ----------------
          -- Read_Chunk --
          ----------------
@@ -490,10 +508,12 @@ package body AWS.Status.Set is
                Rest := Rest - Buffer'Length;
                Net.Buffered.Read (Socket, Buffer);
                D.Binary_Data.Append (Buffer);
+               Check_Size;
             end loop;
 
             Net.Buffered.Read (Socket, Buffer (1 .. Rest));
             D.Binary_Data.Append (Buffer (1 .. Rest), Trim => True);
+            Check_Size;
          end Read_Chunk;
 
          TE : constant String  :=

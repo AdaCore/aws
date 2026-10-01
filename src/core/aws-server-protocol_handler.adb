@@ -247,6 +247,11 @@ begin
                           Stream_Element_Count
                             (CNF.Upload_Size_Limit (LA.Server.Properties));
                begin
+                  --  TODO: Handle the case of Transfer-Encoding chunked, here
+                  --  the Content-Length is not known in advance and CL will be
+                  --  0 so we won't report and error as the body will never
+                  --  been seen as above the upload size limit.
+
                   if CL > USL then
                      if AWS.Status.Is_SOAP (Request) then
                         --  If the upload size limit is exceeded for a SOAP
@@ -270,8 +275,26 @@ begin
                      end if;
 
                   else
-                     Get_Message_Data
-                       (LA.Server.all, LA.Line, Request, LA.Expect_100);
+                     begin
+                        --  A constraint error can be sent if a message
+                        --  received is using the chunked transfer encoding and
+                        --  violates the upload size limit.
+
+                        Get_Message_Data
+                          (LA.Server.all, LA.Line, Request, LA.Expect_100,
+                           Check_Upload_Size_Limit => True);
+                     exception
+                        when E : Storage_Error =>
+                           Will_Close := True;
+
+                           Error_Answer :=
+                             Response.Build
+                               (Status_Code  => Messages.S413,
+                                Content_Type => MIME.Text_Plain,
+                                Message_Body => Exception_Message (E));
+
+                           raise Expectation_Failed;
+                     end;
                   end if;
                end;
             end if;

@@ -57,9 +57,10 @@ package AWS.Status.Set is
    procedure Headers (D : in out Data; Headers : AWS.Headers.List);
 
    procedure Read_Body
-     (Socket   : Net.Socket_Type'Class;
-      D        : in out Data;
-      Boundary : String := "");
+     (Socket            : Net.Socket_Type'Class;
+      D                 : in out Data;
+      Upload_Size_Limit : Stream_Element_Count;
+      Boundary          : String := "");
    --  Read message body from the socket and fill the appropriate data's field
 
    procedure Append_Body

@@ -1077,10 +1077,11 @@ package body AWS.Server.HTTP_Utils is
    ----------------------
 
    procedure Get_Message_Data
-     (HTTP_Server : AWS.Server.HTTP;
-      Line_Index  : Positive;
-      C_Stat      : in out AWS.Status.Data;
-      Expect_100  : Boolean)
+     (HTTP_Server             : AWS.Server.HTTP;
+      Line_Index              : Positive;
+      C_Stat                  : in out AWS.Status.Data;
+      Expect_100              : Boolean;
+      Check_Upload_Size_Limit : Boolean := False)
    is
       use type Status.Request_Method;
 
@@ -1090,8 +1091,14 @@ package body AWS.Server.HTTP_Utils is
 
       Sock : constant Net.Socket_Type'Class := Status.Socket (C_Stat);
 
-      Attachments : AWS.Attachments.List;
-
+      Attachments       : AWS.Attachments.List;
+      USL               : constant Stream_Element_Count :=
+                            Stream_Element_Count
+                             (CNF.Upload_Size_Limit (HTTP_Server.Properties));
+      Upload_Size_Limit : constant Stream_Element_Count :=
+                            (if Check_Upload_Size_Limit
+                             then USL
+                             else Stream_Element_Count'Last);
       function Get_Line return String;
       --  Read a line from Sock
 
@@ -1137,7 +1144,8 @@ package body AWS.Server.HTTP_Utils is
 
       procedure Read_Body (Stat : in out Status.Data; Boundary : String) is
       begin
-         Status.Set.Read_Body (Sock, Stat, Boundary => Boundary);
+         Status.Set.Read_Body
+           (Sock, Stat, Upload_Size_Limit, Boundary => Boundary);
       end Read_Body;
 
       -----------------------
@@ -1219,7 +1227,7 @@ package body AWS.Server.HTTP_Utils is
          --  these are a POST form parameters.
          --  The body has the format: name1=value1&name2=value2...
 
-         Status.Set.Read_Body (Sock, C_Stat);
+         Status.Set.Read_Body (Sock, C_Stat, Upload_Size_Limit);
 
          Status.Set.Parameters_From_Body (C_Stat);
 
@@ -1253,7 +1261,7 @@ package body AWS.Server.HTTP_Utils is
          --  Let's suppose for now that all others content type data are
          --  binary data.
 
-         Status.Set.Read_Body (Sock, C_Stat);
+         Status.Set.Read_Body (Sock, C_Stat, Upload_Size_Limit);
       end if;
 
       Status.Reset_Body_Index (C_Stat);
