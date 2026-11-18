@@ -20,7 +20,7 @@
 --  stream while it is waiting for the flow-control window to send the rest
 --  of the request body.
 --
---  A minimal HTTP/2 server accepts four connections in sequence. For each
+--  A minimal HTTP/2 server accepts five connections in sequence. For each
 --  one the client sends a request with a body larger than the initial
 --  window (65_535 bytes) and is blocked once the window is used:
 --
@@ -37,6 +37,10 @@
 --
 --  4. The server resets the stream with INTERNAL_ERROR, the client must
 --     return an error at once instead of waiting for a response.
+--
+--  5. The server sends the complete response but does not reset the stream
+--     (this is optional, RFC 7540 8.1). The client stops sending the request
+--     body and must reset the stream itself to close the request side.
 
 with Ada.Exceptions;
 with Ada.Streams;
@@ -100,6 +104,9 @@ procedure H2_Client_Early_Response is
                        (HTTP2.Client_Connection_Preface'Range);
          Received  : Natural := 0;
          SID       : HTTP2.Stream_Id := 0;
+         Reset     : Boolean := False;
+         Code      : HTTP2.Error_Codes := HTTP2.C_No_Error;
+         --  RST_STREAM received from the client
 
          procedure Read_Request (Until_End : Boolean);
          --  Read the request until the client has used the whole window or
@@ -211,9 +218,13 @@ procedure H2_Client_Early_Response is
                Send_Headers;
                HTTP2.Frame.Data.Create (SID, "ok").Send (Sock);
 
-            when others =>
+            when 4 =>
                HTTP2.Frame.RST_Stream.Create
                  (HTTP2.C_Internal_Error, SID).Send (Sock);
+
+            when others =>
+               Send_Headers;
+               HTTP2.Frame.Data.Create (SID, "ok").Send (Sock);
          end case;
 
          --  Wait for the client to close the connection
@@ -228,6 +239,10 @@ procedure H2_Client_Early_Response is
                      Put_Line
                        ("server: connection" & Id'Image
                         & ", unexpected new stream" & Frame.Stream_Id'Image);
+
+                  elsif Frame.Kind = K_RST_Stream then
+                     Reset := True;
+                     Code  := HTTP2.Frame.RST_Stream.Object (Frame).Error;
                   end if;
                end;
             end loop;
@@ -235,6 +250,15 @@ procedure H2_Client_Early_Response is
             when Net.Socket_Error =>
                Net.Shutdown (Sock);
          end;
+
+         --  Reported once the client has closed the connection to get a
+         --  deterministic output.
+
+         if Reset then
+            Put_Line
+              ("server: connection" & Id'Image & ", stream" & SID'Image
+               & " reset by the client, " & Code'Image);
+         end if;
       end Serve;
 
    begin
@@ -242,7 +266,7 @@ procedure H2_Client_Early_Response is
 
       accept Start;
 
-      for Id in 1 .. 4 loop
+      for Id in 1 .. 5 loop
          Serve (Id);
       end loop;
 
@@ -287,6 +311,7 @@ begin
 
    Post (Retry => 0);
    Post (Retry => 1);
+   Post (Retry => 0);
    Post (Retry => 0);
 
    Net.Shutdown (Listener);

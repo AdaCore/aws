@@ -2612,6 +2612,21 @@ package body AWS.Client.HTTP_Utils is
               or else not Response.Is_Empty (Result);
          end loop;
       end loop All_Frames;
+
+      --  The complete response has been received before the whole request
+      --  body has been sent and the server has not reset the stream. The
+      --  rest of the body is not sent, reset the stream to close the request
+      --  side, otherwise the stream would stay open on the server (RFC 7540
+      --  5.1 and 8.1).
+
+      if Stream.Is_Message_Ready
+        and then Stream.State = HTTP2.Stream.Half_Closed_Remote
+      then
+         Stream.Send_Frame
+           (HTTP2.Frame.RST_Stream.Create
+              (Error     => HTTP2.C_No_Error,
+               Stream_Id => Stream.Identifier));
+      end if;
    end Send_H2_Request;
 
    ------------------
