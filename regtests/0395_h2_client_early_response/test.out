@@ -1,0 +1,9 @@
+server: connection 1, stream 1, client blocked after 65535 bytes
+server: connection 1, headers sent early, received 200000 bytes
+client: status=200 body="ok"
+server: connection 2, stream 1, client blocked after 65535 bytes
+server: connection 3, stream 1, client blocked after 65535 bytes
+server: connection 3, received 200000 bytes
+client: status=200 body="ok"
+server: connection 4, stream 1, client blocked after 65535 bytes
+client: status=500 body="stream reset by the server, error C_INTERNAL_ERROR"

@@ -38,6 +38,7 @@ with AWS.Headers.Values;
 with AWS.HTTP2.Connection;
 with AWS.HTTP2.Frame.GoAway;
 with AWS.HTTP2.Frame.List;
+with AWS.HTTP2.Frame.RST_Stream;
 with AWS.HTTP2.Message;
 with AWS.HTTP2.Stream;
 with AWS.Messages;
@@ -487,6 +488,7 @@ package body AWS.Client.HTTP_Utils is
       Expected   : HTTP2.Stream_Id := 0)
    is
       use AWS.HTTP2;
+      use type HTTP2.Frame.Kind_Type;
       Frame   : constant HTTP2.Frame.Object'Class :=
                   HTTP2.Frame.Read (Connection.Socket.all, Ctx.Settings.all);
       Answers : HTTP2.Frame.List.Object;
@@ -587,6 +589,34 @@ package body AWS.Client.HTTP_Utils is
             Frame.Stream_Id'Img & Stream.Identifier'Img);
 
          Stream.Received_Frame (Ctx, Frame, Error);
+
+         --  The stream has been reset by the server before the response was
+         --  complete, no more frames will be received for it.
+
+         if Frame.Kind = HTTP2.Frame.K_RST_Stream
+           and then not Stream.Is_Message_Ready
+         then
+            declare
+               Code : constant Error_Codes :=
+                        HTTP2.Frame.RST_Stream.Object (Frame).Error;
+            begin
+               if Code = C_Refused_Stream then
+                  --  The request has not been processed, it can be retried
+                  --  on a new connection (RFC 7540 8.1.4) depending on the
+                  --  connection Retry setting.
+
+                  raise Connection_Error
+                    with "request refused by the server (RST_STREAM)";
+
+               else
+                  Result := Response.Build
+                    (Status_Code  => Messages.S500,
+                     Content_Type => "text/plain",
+                     Message_Body => "stream reset by the server, error "
+                                     & Code'Image);
+               end if;
+            end;
+         end if;
       end if;
    end Get_H2_Frame;
 
@@ -608,13 +638,9 @@ package body AWS.Client.HTTP_Utils is
 
       Response.Set.Clear (Result);
 
-      --  The response may have already been received while sending the
-      --  request body, see Send_H2_Request. Otherwise use a new stream object
-      --  to receive the response.
-
-      if not (Stream.Is_Defined and then Stream.Is_Message_Ready) then
-         Stream := HTTP2.Stream.Undefined;
-      end if;
+      --  The request stream is kept, part or all of the response may have
+      --  already been received while sending the request body (see
+      --  Send_H2_Request).
 
       --  Read response frames
 

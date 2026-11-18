@@ -378,13 +378,12 @@ package body AWS.HTTP2.Stream is
                when K_RST_Stream =>
                   Self.State := Closed;
                when others =>
-                  if End_Stream then
-                     if Self.Upload_State /= Upload_Rejected then
-                        Error := C_Protocol_Error;
-                        Info  := Error_Half_Closed_Local;
-                        return;
-                     end if;
+                  --  Any frame can be received in this state, the stream is
+                  --  closed when a frame with END_STREAM is received (RFC
+                  --  9113 5.1). On the client side this is the response
+                  --  received after the request has been sent.
 
+                  if End_Stream then
                      Self.State := Closed;
                   end if;
             end case;
@@ -626,8 +625,12 @@ package body AWS.HTTP2.Stream is
          when Idle =>
             case Frame.Kind is
                when K_Headers =>
+                  --  Sending END_STREAM closes the local side of the stream
+                  --  (RFC 7540 5.1). On the client side this is a request
+                  --  without body.
+
                   Self.State := (if End_Stream and End_Header
-                                 then Half_Closed_Remote
+                                 then Half_Closed_Local
                                  else Open);
                when K_Push_Promise =>
                   Self.State := Reserved_Local;
