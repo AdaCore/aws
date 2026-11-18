@@ -161,7 +161,9 @@ package AWS.Status.Set is
    --  Adds a list of Attachments to D
 
    procedure Clear_Attachments (D : in out Data);
-   --  Clear all attachments from the status
+   --  Clear all attachments from the status and delete the corresponding
+   --  files. This must only be used for the attachments received by the
+   --  server whose files have been created in the upload directory.
 
    procedure Authenticate
      (D                      : in out Data;

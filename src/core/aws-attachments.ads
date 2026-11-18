@@ -50,9 +50,6 @@ package AWS.Attachments is
 
    type Encoding is (None, Base64);
 
-   procedure Clear (Attachments : in out List);
-   --  Clear all attachments from the list
-
    function File
      (Filename     : String;
       Encode       : Encoding := None;

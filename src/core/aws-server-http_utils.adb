@@ -1157,9 +1157,12 @@ package body AWS.Server.HTTP_Utils is
       procedure Check_Size is
       begin
          if Check_Upload_Size_Limit and then Bytes_Remaining < 0 then
-            --  Clear attachments if the upload size limit is exceeded
+            --  Clear attachments if the upload size limit is exceeded, the
+            --  files created by the server for the parts already received
+            --  are deleted.
+
             Status.Set.Clear_Attachments (C_Stat);
-            Attachments.Clear;
+            AWS.Attachments.Reset (Attachments, Delete_Files => True);
 
             raise Storage_Error
               with

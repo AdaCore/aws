@@ -18,7 +18,7 @@
 
 --  Check the handling of GOAWAY frames by the HTTP/2 client.
 --
---  A minimal HTTP/2 server accepts three connections in sequence, all the
+--  A minimal HTTP/2 server accepts four connections in sequence, all the
 --  requests are sent using the same client connection object:
 --
 --  1. The server never sends WINDOW_UPDATE frames. Once the client has used
@@ -30,9 +30,19 @@
 --  2. The server sends a GOAWAY frame without error (graceful shutdown)
 --     followed by the response for the request.
 --
+--  3. The server answers the request, this checks that a new connection has
+--     been opened after the graceful shutdown. A second request is then
+--     received on this connection (stream 3). The server sends a GOAWAY
+--     frame without error whose last stream id is 1 and no response. This
+--     second request has not been processed, the client must not wait for a
+--     response and retries it (RFC 7540 8.1.4) as the connection Retry is set
+--     to 1.
+--
+--  4. The server answers the request retried from the third connection.
+--
 --  After a GOAWAY no new stream must be opened on the connection (RFC 7540
 --  6.8), so the client must open a new connection for the next request. The
---  third connection is used to check this after the graceful shutdown.
+--  first stream of each new connection must be stream 1.
 
 with Ada.Exceptions;
 with Ada.Streams;
@@ -160,6 +170,28 @@ procedure H2_Client_GoAway is
             end;
          end if;
 
+         if Id = 3 then
+            --  Read a second request and send a GOAWAY which does not
+            --  include its stream.
+
+            loop
+               declare
+                  Frame : constant HTTP2.Frame.Object'Class :=
+                            HTTP2.Frame.Read (Sock, Settings);
+               begin
+                  exit when Frame.Stream_Id > SID
+                    and then Frame.Has_Flag (HTTP2.Frame.End_Stream_Flag);
+               end;
+            end loop;
+
+            Put_Line
+              ("server: connection" & Id'Image
+               & ", second request not processed");
+
+            HTTP2.Frame.GoAway.Create
+              (Stream_Id => SID, Error => HTTP2.C_No_Error).Send (Sock);
+         end if;
+
          --  Wait for the client to close the connection, the next request
          --  must not be sent on this connection.
 
@@ -187,7 +219,7 @@ procedure H2_Client_GoAway is
 
       accept Start;
 
-      for Id in 1 .. 3 loop
+      for Id in 1 .. 4 loop
          Serve (Id);
       end loop;
 
@@ -231,6 +263,11 @@ begin
 
    Post (200_000);
    Post (10);
+   Post (10);
+
+   --  This request is sent twice, on the third and fourth connections
+
+   Client.Set_Retry (Connection, 1);
    Post (10);
 
    Client.Close (Connection);

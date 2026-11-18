@@ -296,7 +296,7 @@ package body AWS.Status.Set is
 
    procedure Clear_Attachments (D : in out Data) is
    begin
-      AWS.Attachments.Clear (D.Attachments);
+      AWS.Attachments.Reset (D.Attachments, Delete_Files => True);
    end Clear_Attachments;
 
    ---------------------

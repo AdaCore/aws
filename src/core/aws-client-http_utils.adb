@@ -268,6 +268,7 @@ package body AWS.Client.HTTP_Utils is
 
       Connection.H2_Preface_Sent := False;
       Connection.H2_GoAway       := False;
+      Connection.H2_Stream_Id    := 1;
 
       --  Set default HTTP2 connection settings. The connection object is reset
       --  first as the flow-control windows of a previous connection must not
@@ -530,6 +531,18 @@ package body AWS.Client.HTTP_Utils is
                      --  closed once the response has been received.
 
                      Connection.H2_GoAway := True;
+
+                     --  The current request stream is above the last stream
+                     --  that the server will process, so no response will
+                     --  be received for it. As the request has not been
+                     --  processed it is safe to retry it on a new connection
+                     --  (RFC 7540 6.8 and 8.1.4), this is done by the callers
+                     --  depending on the connection retry setting.
+
+                     if Expected /= 0 and then G.Last_Stream_Id < Expected then
+                        raise Connection_Error
+                          with "request not processed by the server (GOAWAY)";
+                     end if;
                   end if;
                end;
 
