@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                      Copyright (C) 2021, AdaCore                         --
+--                     Copyright (C) 2021-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -61,6 +61,22 @@ package body AWS.HTTP2.Frame.Continuation is
 
          O.Header.H.Stream_Id := Stream_Id;
          O.Header.H.Length    := Length_Type (O.Data.S'Length);
+         O.Header.H.Kind      := K_Continuation;
+         O.Header.H.R         := 0;
+         O.Header.H.Flags     := (if End_Headers then End_Headers_Flag else 0);
+      end return;
+   end Create;
+
+   function Create
+     (Stream_Id   : HTTP2.Stream_Id;
+      Content     : Stream_Element_Array;
+      End_Headers : Boolean := True) return Object is
+   begin
+      return O : Object do
+         O.Data.S := new Stream_Element_Array'(Content);
+
+         O.Header.H.Stream_Id := Stream_Id;
+         O.Header.H.Length    := Length_Type (Content'Length);
          O.Header.H.Kind      := K_Continuation;
          O.Header.H.R         := 0;
          O.Header.H.Flags     := (if End_Headers then End_Headers_Flag else 0);

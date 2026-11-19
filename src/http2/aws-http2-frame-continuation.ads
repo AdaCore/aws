@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                      Copyright (C) 2021, AdaCore                         --
+--                     Copyright (C) 2021-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -49,6 +49,16 @@ package AWS.HTTP2.Frame.Continuation is
           Post => (if End_Headers then Create'Result.Flags = End_Headers_Flag)
                   and then Create'Result.Kind = K_Continuation;
    --  Create a CONTINUATION frame with given content
+
+   function Create
+     (Stream_Id   : HTTP2.Stream_Id;
+      Content     : Stream_Element_Array;
+      End_Headers : Boolean := True) return Object
+     with Pre  => Stream_Id /= 0,
+          Post => (if End_Headers then Create'Result.Flags = End_Headers_Flag)
+                  and then Create'Result.Kind = K_Continuation;
+   --  Create a CONTINUATION frame with the given header block fragment,
+   --  already encoded.
 
    overriding procedure Send_Payload
      (Self : Object; Sock : Net.Socket_Type'Class);

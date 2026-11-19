@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2021-2024, AdaCore                     --
+--                     Copyright (C) 2021-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -36,6 +36,7 @@ with Ada.Unchecked_Deallocation;
 with AWS.Containers.Tables;
 with AWS.HTTP2.Connection;
 with AWS.HTTP2.Frame.Continuation;
+with AWS.HTTP2.HPACK;
 with AWS.HTTP2.Frame.Data;
 with AWS.HTTP2.Frame.Headers;
 with AWS.HTTP2.Stream;
@@ -496,65 +497,56 @@ package body AWS.HTTP2.Message is
       --------------------
 
       procedure Handle_Headers (Headers : AWS.Headers.List) is
-         Max_Size : constant Positive :=
-                      Connection.Max_Header_List_Size (Ctx.Settings.all);
-         L        : AWS.Headers.List;
-         Size     : Natural := 0;
-         Is_First : Boolean := True;
+         use type Frame.Flags_Type;
+
+         Block    : constant Stream_Element_Array :=
+                      HPACK.Encode (Ctx.Tab_Enc, Ctx.Settings, Headers);
+         --  The whole header block, it is split into frames below
+
+         Max_Size : constant Stream_Element_Count :=
+                      Stream_Element_Count
+                        (Connection.Max_Frame_Size (Ctx.Settings.all));
+         First    : Stream_Element_Offset := Block'First;
+         Last     : Stream_Element_Offset;
       begin
-         L.Case_Sensitive (False);
+         if Debug then
+            for K in 1 .. Headers.Count loop
+               Text_IO.Put_Line
+                 ("#hs " & String'(Headers.Get_Name (K))
+                  & ' ' & String'(Headers.Get_Value (K)));
+            end loop;
+         end if;
 
-         for K in 1 .. Headers.Count loop
-            declare
-               Element : constant AWS.Headers.Element := Headers.Get (K);
-               E_Size  : constant Positive :=
-                           32 + Length (Element.Name) + Length (Element.Value);
-            begin
-               if Debug then
-                  Text_IO.Put_Line
-                    ("#hs " & To_String (Element.Name)
-                     & ' ' & To_String (Element.Value));
-               end if;
+         --  The header block is sent in a HEADERS frame followed by as many
+         --  CONTINUATION frames as needed, each frame being at most of the
+         --  peer's maximum frame size (RFC 7540 4.2 and 6.10). The END_STREAM
+         --  flag can only be set on the HEADERS frame (RFC 7540 8.1).
 
-               Size := Size + E_Size;
+         loop
+            Last := Stream_Element_Offset'Min
+                      (First + Max_Size - 1, Block'Last);
 
-               --  Max header size reached, let's send this as a first frame
-               --  and will continue in a continuation frame if necessary.
+            if First = Block'First then
+               List.Append
+                 (Frame.Headers.Create
+                    (Stream.Identifier, Block (First .. Last),
+                     Flags => (if Last = Block'Last
+                               then Frame.End_Headers_Flag
+                               else 0)
+                              or (if Self.Has_Body
+                                  then 0
+                                  else Frame.End_Stream_Flag)));
+            else
+               List.Append
+                 (Frame.Continuation.Create
+                    (Stream.Identifier, Block (First .. Last),
+                     End_Headers => Last = Block'Last));
+            end if;
 
-               if Size > Max_Size then
-                  if Is_First then
-                     List.Append
-                       (Frame.Headers.Create
-                          (Ctx.Tab_Enc, Ctx.Settings, Stream.Identifier, L,
-                           Flags => (if K = Headers.Count
-                                     then Frame.End_Headers_Flag
-                                     else 0)));
-                     Is_First := False;
-                  else
-                     List.Append
-                       (Frame.Continuation.Create
-                          (Ctx.Tab_Enc, Ctx.Settings, Stream.Identifier, L,
-                           End_Headers => K = Headers.Count));
-                  end if;
+            exit when Last >= Block'Last;
 
-                  L.Reset;
-                  Size := E_Size;
-               end if;
-
-               L.Add (Element.Name, Element.Value);
-            end;
+            First := Last + 1;
          end loop;
-
-         if not L.Is_Empty then
-            List.Append
-              (Frame.Headers.Create
-                 (Ctx.Tab_Enc, Ctx.Settings, Stream.Identifier, L,
-                  Flags => Frame.End_Headers_Flag));
-         end if;
-
-         if not Self.Has_Body then
-            List (List.Last).Set_Flag (Frame.End_Stream_Flag);
-         end if;
       end Handle_Headers;
 
    begin
