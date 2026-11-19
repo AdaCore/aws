@@ -46,7 +46,12 @@ package body AWS.HTTP2.Stream is
    use all type HTTP2.Frame.Kind_Type;
 
    procedure Parse_Headers
-     (Self : in out Object; Ctx : Server.Context.Object);
+     (Self  : in out Object;
+      Ctx   : Server.Context.Object;
+      Apply : Boolean := True);
+   --  Decode the header block in H_Frames and record the headers into the
+   --  stream if Apply is True, otherwise they are only decoded to keep the
+   --  header compression state and discarded.
 
    -----------------
    -- Append_Body --
@@ -109,6 +114,8 @@ package body AWS.HTTP2.Stream is
          Content_Length      => Undefined_Length,
          Bytes_Received      => 0,
          Upload_Size_Limit   => Undefined_Length,
+         Reset_Sent          => False,
+         Trailers            => False,
          Data_Flow           => Unknown,
          Error_Detail        => <>)
       do
@@ -130,7 +137,9 @@ package body AWS.HTTP2.Stream is
    -------------------
 
    procedure Parse_Headers
-     (Self : in out Object; Ctx : Server.Context.Object)
+     (Self  : in out Object;
+      Ctx   : Server.Context.Object;
+      Apply : Boolean := True)
    is
       L : Frame.List.Object renames Self.H_Frames;
       --  Complete header block (last frame must have the end of header flag
@@ -223,7 +232,25 @@ package body AWS.HTTP2.Stream is
       end Parse_Header;
 
    begin
+      if not Apply then
+         declare
+            Discarded : constant AWS.Headers.List := Parse_Header
+              with Unreferenced;
+         begin
+            return;
+         end;
+      end if;
+
       Self.Headers.Union (Parse_Header, Unique => False);
+
+      --  The content-length and the upload size limit are only checked for
+      --  the first header block, not for the trailers sent after the body
+      --  (RFC 7540 8.1). Otherwise a decision already taken for the upload
+      --  could be changed.
+
+      if Self.Trailers then
+         return;
+      end if;
 
       declare
          Content_Length : constant String :=
@@ -297,6 +324,10 @@ package body AWS.HTTP2.Stream is
       end Handle_Window_Update;
 
       Has_Prev_Frame : constant Boolean := Self.H_Frames.Length > 0;
+
+      Was_Closed     : constant Boolean := Self.State = Closed;
+      --  Set if the frame is received on a stream already closed, in which
+      --  case the frame is only minimally processed (RFC 7540 5.1).
 
       End_Header     : constant Boolean :=
                          (Frame.Has_Flag (HTTP2.Frame.End_Headers_Flag));
@@ -407,15 +438,27 @@ package body AWS.HTTP2.Stream is
                when K_Window_Update =>
                   --  Allowed for a short period of time
                   null;
-               when K_Data =>
-                  --  The stream has been reset by the server because the
-                  --  upload has been rejected, the client may still have
-                  --  DATA frames in flight. They are ignored but must still
-                  --  be accounted for flow-control (RFC 7540 5.1).
+               when K_Data | K_Headers | K_Continuation =>
+                  --  If this endpoint has reset the stream, the peer may have
+                  --  sent or enqueued frames before processing the RST_STREAM.
+                  --  They must be minimally processed and discarded: the
+                  --  header compression state is updated for header frames
+                  --  and DATA frames are accounted for the connection
+                  --  flow-control, see below (RFC 7540 4.3 and 5.1).
 
-                  if Self.Upload_State /= Upload_Rejected then
+                  if not Self.Reset_Sent then
                      Error := C_Stream_Closed;
                      Info  := Error_Closed;
+                     return;
+                  end if;
+
+                  if Frame.Kind /= K_Data then
+                     Self.H_Frames.Append (Frame);
+
+                     if End_Header then
+                        Self.Parse_Headers (Ctx, Apply => False);
+                     end if;
+
                      return;
                   end if;
                when others =>
@@ -478,6 +521,7 @@ package body AWS.HTTP2.Stream is
                return;
 
             else
+               Self.Trailers := Self.Header_Found;
                Self.Header_Found := True;
             end if;
 
@@ -535,6 +579,7 @@ package body AWS.HTTP2.Stream is
                --  a content-length header this is checked in Parse_Headers.
 
                if Self.Upload_State = Upload_Idle
+                 and then not Was_Closed
                  and then Self.Content_Length = Undefined_Length
                  and then Self.Upload_Size_Limit /= Undefined_Length
                  and then Self.Bytes_Received > Self.Upload_Size_Limit
@@ -546,7 +591,9 @@ package body AWS.HTTP2.Stream is
                --  Data for an oversized or rejected upload are discarded but
                --  still accounted for the connection flow-control.
 
-               if Self.Upload_State in Upload_Idle | Upload_Accepted then
+               if Self.Upload_State in Upload_Idle | Upload_Accepted
+                 and then not Was_Closed
+               then
                   Self.D_Frames.Append (Frame);
                end if;
 
@@ -556,6 +603,7 @@ package body AWS.HTTP2.Stream is
                if Self.Flow_Receive_Window
                  < Positive (Ctx.Settings.Max_Frame_Size)
                  and then Self.Upload_State in Upload_Idle | Upload_Accepted
+                 and then not Was_Closed
                then
                   WU.Create
                     (Self.Id,
@@ -585,6 +633,7 @@ package body AWS.HTTP2.Stream is
             end;
 
             if Self.Content_Length /= Undefined_Length
+              and then not Was_Closed
               and then
                 (if End_Stream
                  then Self.Bytes_Received /= Self.Content_Length
@@ -618,6 +667,10 @@ package body AWS.HTTP2.Stream is
       Self.Data_Flow := Sending;
 
       Frame.Send (Self.Sock.all);
+
+      if Frame.Kind = K_RST_Stream then
+         Self.Reset_Sent := True;
+      end if;
 
       --  Handle Stream States - See RFC-7540 5.1
 

@@ -198,6 +198,10 @@ private
       Data_Flow           : Direction            := Unknown;
       Error_Detail        : Error_Details        := Error_No_Details;
       Upload_Size_Limit   : Content_Length_Type  := 0;
+      Reset_Sent          : Boolean              := False;
+      Trailers            : Boolean              := False;
+      --  Set when receiving a header block after the first one
+      --  Set when a RST_STREAM frame has been sent on this stream
    end record;
 
    function "<" (Left, Right : Object) return Boolean is (Left.Id < Right.Id);
