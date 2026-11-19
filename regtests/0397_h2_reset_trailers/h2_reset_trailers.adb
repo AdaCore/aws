@@ -92,7 +92,8 @@ procedure H2_Reset_Trailers is
       Put_Line
         ("   callback " & AWS.Status.URI (Request)
          & " uploaded=" & Is_Up'Image
-         & " via=" & AWS.Status.Header (Request).Get ("via"));
+         & " x-trailer="
+         & AWS.Status.Header (Request).Get ("x-trailer"));
 
       if not Is_Up then
          return Response.Build
@@ -279,13 +280,15 @@ procedure H2_Reset_Trailers is
    -- Send_Trailers --
    -------------------
 
-   procedure Send_Trailers (SID : HTTP2.Stream_Id; Via : String) is
+   procedure Send_Trailers (SID : HTTP2.Stream_Id; Value : String) is
       Trailers : AWS.Headers.List;
    begin
-      --  The "via" name is in the static table, the value is added into the
-      --  dynamic table.
+      --  The header is added into the dynamic table. A name not in the static
+      --  table is used as the encoder looks up the static table first for a
+      --  name, so only such a name is later encoded as a reference to the
+      --  dynamic table entry.
 
-      Trailers.Add ("via", Via);
+      Trailers.Add ("x-trailer", Value);
 
       HTTP2.Frame.Headers.Create
         (Enc_Table'Access, Settings'Access, SID, Trailers,
@@ -297,11 +300,11 @@ procedure H2_Reset_Trailers is
    -- Send_Next --
    ---------------
 
-   procedure Send_Next (SID : HTTP2.Stream_Id; Via : String) is
+   procedure Send_Next (SID : HTTP2.Stream_Id; Value : String) is
       List : AWS.Headers.List;
    begin
-      --  The "via" header is encoded as a reference to the dynamic table
-      --  entry added by the trailing headers.
+      --  The "x-trailer" header is encoded as a reference to the dynamic
+      --  table entry added by the trailing headers.
 
       New_Request ("next request using the header compression state", SID);
 
@@ -309,7 +312,7 @@ procedure H2_Reset_Trailers is
       List.Add (":scheme", "http");
       List.Add (":path", "/next");
       List.Add (":authority", "localhost");
-      List.Add ("via", Via);
+      List.Add ("x-trailer", Value);
 
       HTTP2.Frame.Headers.Create
         (Enc_Table'Access, Settings'Access, SID, List,
