@@ -116,6 +116,7 @@ package body AWS.HTTP2.Stream is
          Upload_Size_Limit   => Undefined_Length,
          Reset_Sent          => False,
          Trailers            => False,
+         Sent_End_Stream     => False,
          Data_Flow           => Unknown,
          Error_Detail        => <>)
       do
@@ -372,7 +373,11 @@ package body AWS.HTTP2.Stream is
                when K_RST_Stream =>
                   Self.State := Closed;
                when K_Continuation =>
-                  if End_Header then
+                  --  The END_STREAM flag is set on the HEADERS frame, the
+                  --  stream is half-closed at the end of its header block
+                  --  (RFC 7540 8.1).
+
+                  if End_Header and then Self.End_Stream then
                      Self.State := Half_Closed_Remote;
                   end if;
                when others =>
@@ -670,6 +675,9 @@ package body AWS.HTTP2.Stream is
 
       if Frame.Kind = K_RST_Stream then
          Self.Reset_Sent := True;
+
+      elsif Frame.Kind = K_Headers and then End_Stream then
+         Self.Sent_End_Stream := True;
       end if;
 
       --  Handle Stream States - See RFC-7540 5.1
@@ -699,7 +707,11 @@ package body AWS.HTTP2.Stream is
                when K_RST_Stream =>
                   Self.State := Closed;
                when K_Continuation =>
-                  if End_Header then
+                  --  The END_STREAM flag is set on the HEADERS frame, the
+                  --  stream is half-closed at the end of its header block
+                  --  (RFC 7540 8.1).
+
+                  if End_Header and then Self.Sent_End_Stream then
                      Self.State := Half_Closed_Local;
                   end if;
                when others =>

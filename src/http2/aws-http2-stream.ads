@@ -200,6 +200,9 @@ private
       Upload_Size_Limit   : Content_Length_Type  := 0;
       Reset_Sent          : Boolean              := False;
       Trailers            : Boolean              := False;
+      Sent_End_Stream     : Boolean              := False;
+      --  Set when a HEADERS frame with END_STREAM has been sent, the stream
+      --  local side is closed at the end of its header block.
       --  Set when receiving a header block after the first one
       --  Set when a RST_STREAM frame has been sent on this stream
    end record;

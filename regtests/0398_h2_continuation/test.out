@@ -1,0 +1,6 @@
+raw POST, header block split, with body
+   callback POST big headers= 4 body="hello"
+   status=200 body="ok"
+raw GET, header block split, no body
+   callback GET big headers= 4 body=""
+   status=200 body="ok"
