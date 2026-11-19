@@ -1,0 +1,5 @@
+upload size limit 1024
+   HTTP/1.1 413 Request Entity Too Large
+   Server upload size limit exceeded, bytes received : 16516
+upload size limit 100000
+   HTTP/1.1 400 Bad Request

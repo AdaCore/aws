@@ -582,26 +582,39 @@ package body AWS.Status.Set is
          Read_Whole_Body;
 
       else
-         declare
-            Content : constant Stream_Element_Array :=
-                        Net.Buffered.Read_Until
-                          (Socket,
-                           Translator.To_Stream_Element_Array (Boundary));
          begin
-            if Content'Length > Boundary'Length + 2 then
-               D.Binary_Data.Append
-                 (Content
-                    (Content'First .. Content'Last - Boundary'Length - 2),
-                  Trim => True);
-               --  Boundary'Length - 2 to remove the boundary and also the CRLF
-               --  (before the boundary) which is not part of the body.
-            end if;
+            declare
+               Content : constant Stream_Element_Array :=
+                           Net.Buffered.Read_Until
+                             (Socket,
+                              Translator.To_Stream_Element_Array (Boundary));
+            begin
+               if Content'Length > Boundary'Length + 2 then
+                  D.Binary_Data.Append
+                    (Content
+                       (Content'First .. Content'Last - Boundary'Length - 2),
+                     Trim => True);
+                  --  Boundary'Length - 2 to remove the boundary and also the
+                  --  CRLF (before the boundary) which is not part of the body.
+               end if;
 
-            --  Read_Until is only limited by the input line size limit so
-            --  the upload size limit has to be checked explicitly here.
+               --  Read_Until is only limited by the input line size limit so
+               --  the upload size limit has to be checked explicitly here.
 
-            Bytes_Remaining := @ - Content'Length;
-            Check_Size;
+               Bytes_Remaining := @ - Content'Length;
+               Check_Size;
+            end;
+
+         exception
+            when Net.Buffered.Data_Overflow =>
+               --  Read_Until has read more than the input line size limit
+               --  without finding the boundary. If this is above the upload
+               --  size limit, this must be reported as such and not as a too
+               --  long line.
+
+               Bytes_Remaining := @ - (Net.Buffered.Get_Input_Limit + 1);
+               Check_Size;
+               raise;
          end;
       end if;
    end Read_Body;
