@@ -1,0 +1,4 @@
+first request
+   status=200 body="ok" x-stray-a= x-stray-b=
+second request, after a header block for the first stream
+   status=200 body="ok" x-stray-a=value-a x-stray-b=value-b

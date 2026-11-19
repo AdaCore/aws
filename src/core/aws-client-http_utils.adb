@@ -573,6 +573,43 @@ package body AWS.Client.HTTP_Utils is
            ("< ", "ignore frame " & Frame.Kind'Img
             & " for stream" & Frame.Stream_Id'Img);
 
+         --  The header block of an ignored HEADERS frame must still be
+         --  decoded to keep the header compression state (RFC 7540 4.3). The
+         --  CONTINUATION frames of the block must immediately follow (RFC
+         --  9113 6.10).
+
+         if Frame.Kind = HTTP2.Frame.K_Headers then
+            declare
+               Discarded : HTTP2.Stream.Object :=
+                             HTTP2.Stream.Create
+                               (Connection.Socket, Frame.Stream_Id,
+                                Ctx.Settings.Initial_Window_Size);
+               End_Headers : Boolean :=
+                               Frame.Has_Flag (HTTP2.Frame.End_Headers_Flag);
+            begin
+               Discarded.Received_Frame (Ctx, Frame, Error);
+
+               while not End_Headers loop
+                  declare
+                     Next : constant HTTP2.Frame.Object'Class :=
+                              HTTP2.Frame.Read
+                                (Connection.Socket.all, Ctx.Settings.all);
+                  begin
+                     if Next.Kind /= HTTP2.Frame.K_Continuation
+                       or else Next.Stream_Id /= Frame.Stream_Id
+                     then
+                        raise HTTP2.Protocol_Error
+                          with "CONTINUATION frame expected";
+                     end if;
+
+                     Discarded.Received_Frame (Ctx, Next, Error);
+                     End_Headers :=
+                       Next.Has_Flag (HTTP2.Frame.End_Headers_Flag);
+                  end;
+               end loop;
+            end;
+         end if;
+
       else
          if not Stream.Is_Defined then
             Stream := HTTP2.Stream.Create
