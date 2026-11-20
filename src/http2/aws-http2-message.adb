@@ -29,6 +29,7 @@
 
 with Ada.Calendar;
 with Ada.Characters.Handling;
+with Ada.Containers;
 with Ada.Strings.Fixed;
 with Ada.Text_IO;
 with Ada.Unchecked_Deallocation;
@@ -403,8 +404,6 @@ package body AWS.HTTP2.Message is
       Stream : HTTP2.Stream.Object)
       return AWS.HTTP2.Frame.List.Object
    is
-      use type HTTP2.Frame.Kind_Type;
-
       FCW  : Natural :=
                Integer'Min
                  (Stream.Flow_Control_Window,
@@ -416,6 +415,9 @@ package body AWS.HTTP2.Message is
 
       List : Frame.List.Object;
       --  The list of created frames
+
+      Headers_Now : constant Boolean := not Self.H_Sent;
+      --  Set if the header frames are created by this call
 
       procedure Handle_Headers (Headers : AWS.Headers.List);
       --  Create the header frames
@@ -571,13 +573,31 @@ package body AWS.HTTP2.Message is
       end if;
 
       if Self.Has_Body and then FCW > 0 then
-         From_Stream;
+         declare
+            Count : constant Ada.Containers.Count_Type := List.Length;
+         begin
+            From_Stream;
 
-         --  If file is empty the last frame is the header one
+            --  No DATA frame has been created while the flow-control window
+            --  is open, so the remaining body is empty. The stream must still
+            --  be ended: the END_STREAM flag is set on the HEADERS frame if
+            --  created by this call, even if followed by CONTINUATION frames
+            --  (RFC 7540 6.2), otherwise an empty DATA frame is sent.
 
-         if List (List.Last).Kind = HTTP2.Frame.K_Headers then
-            List (List.Last).Set_Flag (Frame.End_Stream_Flag);
-         end if;
+            if List.Length = Count and then not Self.B_Sent then
+               Self.B_Sent := True;
+
+               if Headers_Now then
+                  List (List.First_Index).Set_Flag (Frame.End_Stream_Flag);
+               else
+                  List.Append
+                    (Frame.Data.Create
+                       (Stream.Identifier,
+                        new Stream_Element_Array'(1 .. 0 => 0),
+                        End_Stream => True));
+               end if;
+            end if;
+         end;
       end if;
 
       return List;

@@ -1,0 +1,12 @@
+GET, response 204 without body
+   callback GET /no-content big=4 body=""
+   status=S204 body="" big=4
+HEAD, response without body
+   callback HEAD /empty big=4 body=""
+   status=S200 body="" big=4
+GET, response with an empty body
+   callback GET /empty big=4 body=""
+   status=S200 body="" big=4
+raw POST ending with an empty DATA frame
+   callback POST /empty-data big=0 body="hi"
+   frames received: HEADERS 
