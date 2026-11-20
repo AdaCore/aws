@@ -335,6 +335,17 @@ package body AWS.HTTP2.Stream is
       End_Stream     : constant Boolean :=
                          (Frame.Has_Flag (HTTP2.Frame.End_Stream_Flag));
 
+      Ends_Stream    : constant Boolean :=
+                         (case Frame.Kind is
+                             when K_Headers      =>
+                               End_Stream and then End_Header,
+                             when K_Continuation =>
+                               End_Header and then Self.End_Stream,
+                             when others         => End_Stream);
+      --  The END_STREAM flag of a HEADERS frame takes effect at the end of
+      --  its header block, the CONTINUATION frames being part of the HEADERS
+      --  frame (RFC 7540 5.1 and 6.2).
+
    begin
       Self.Data_Flow := Receiving;
 
@@ -355,7 +366,7 @@ package body AWS.HTTP2.Stream is
          when Idle =>
             case Frame.Kind is
                when K_Headers =>
-                  Self.State := (if End_Stream and End_Header
+                  Self.State := (if Ends_Stream
                                  then Half_Closed_Remote
                                  else Open);
                when K_Push_Promise =>
@@ -372,17 +383,10 @@ package body AWS.HTTP2.Stream is
             case Frame.Kind is
                when K_RST_Stream =>
                   Self.State := Closed;
-               when K_Continuation =>
-                  --  The END_STREAM flag is set on the HEADERS frame, the
-                  --  stream is half-closed at the end of its header block
-                  --  (RFC 7540 8.1).
-
-                  if End_Header and then Self.End_Stream then
-                     Self.State := Half_Closed_Remote;
-                  end if;
                when others =>
                   --  All other frames are ok in the open state
-                  if End_Stream then
+
+                  if Ends_Stream then
                      Self.State := Half_Closed_Remote;
                   end if;
             end case;
@@ -392,7 +396,7 @@ package body AWS.HTTP2.Stream is
                when K_RST_Stream =>
                   Self.State := Closed;
                when others =>
-                  if End_Stream then
+                  if Ends_Stream then
                      Self.State := Half_Closed_Remote;
                   end if;
             end case;
@@ -419,7 +423,7 @@ package body AWS.HTTP2.Stream is
                   --  9113 5.1). On the client side this is the response
                   --  received after the request has been sent.
 
-                  if End_Stream then
+                  if Ends_Stream then
                      Self.State := Closed;
                   end if;
             end case;
@@ -572,7 +576,7 @@ package body AWS.HTTP2.Stream is
          when K_Data =>
             declare
                package WU renames AWS.HTTP2.Frame.Window_Update;
-               PL : constant Positive :=
+               PL : constant Natural :=
                       HTTP2.Frame.Data.Object (Frame).Payload_Length;
             begin
                Self.Bytes_Received := @ + Content_Length_Type (PL);
@@ -668,6 +672,16 @@ package body AWS.HTTP2.Stream is
                      (Frame.Has_Flag (HTTP2.Frame.End_Headers_Flag));
       End_Stream : constant Boolean :=
                      Frame.Has_Flag (HTTP2.Frame.End_Stream_Flag);
+
+      function Ends_Stream return Boolean is
+        (case Frame.Kind is
+            when K_Headers      => End_Stream and then End_Header,
+            when K_Continuation => End_Header and then Self.Sent_End_Stream,
+            when others         => End_Stream);
+      --  The END_STREAM flag of a HEADERS frame takes effect at the end of its
+      --  header block, the CONTINUATION frames being part of the HEADERS frame
+      --  (RFC 7540 5.1 and 6.2). Sent_End_Stream is set below.
+
    begin
       Self.Data_Flow := Sending;
 
@@ -690,7 +704,7 @@ package body AWS.HTTP2.Stream is
                   --  (RFC 7540 5.1). On the client side this is a request
                   --  without body.
 
-                  Self.State := (if End_Stream and End_Header
+                  Self.State := (if Ends_Stream
                                  then Half_Closed_Local
                                  else Open);
                when K_Push_Promise =>
@@ -706,18 +720,10 @@ package body AWS.HTTP2.Stream is
             case Frame.Kind is
                when K_RST_Stream =>
                   Self.State := Closed;
-               when K_Continuation =>
-                  --  The END_STREAM flag is set on the HEADERS frame, the
-                  --  stream is half-closed at the end of its header block
-                  --  (RFC 7540 8.1).
-
-                  if End_Header and then Self.Sent_End_Stream then
-                     Self.State := Half_Closed_Local;
-                  end if;
                when others =>
                   --  All other frames are ok in the open state
 
-                  if End_Stream then
+                  if Ends_Stream then
                      Self.State := Half_Closed_Local;
                   end if;
             end case;
@@ -756,10 +762,8 @@ package body AWS.HTTP2.Stream is
                when K_RST_Stream =>
                   Self.State := Closed;
                when others =>
-                  if End_Stream then
+                  if Ends_Stream then
                      Self.State := Closed;
-                  else
-                     null;
                   end if;
             end case;
 
