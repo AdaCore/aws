@@ -2,7 +2,7 @@
 --                       Generic memory stream                              --
 --                                                                          --
 --                Copyright (C) 2003-2015, Dmitriy Anisimkov                --
---                     Copyright (C) 2016-2024, AdaCore                     --
+--                     Copyright (C) 2016-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software; you can redistribute it and/or modify    --
 --  it under the terms of the GNU General Public License as published by    --
@@ -433,7 +433,12 @@ package body Memory_Streams is
    is
       Idx : Element_Offset;
    begin
-      if To < 1 or else To > Size (Stream) then
+      if Stream.Last = null then
+         --  Empty stream, there is no buffer to set the index into
+
+         Reset (Stream);
+
+      elsif To < 1 or else To > Size (Stream) then
          Stream.Current        := Stream.Last;
          Stream.Current_Offset := Last (Stream.Current) + 1;
 
