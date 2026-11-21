@@ -572,19 +572,35 @@ package body AWS.HTTP2.Message is
          Self.H_Sent := True;
       end if;
 
-      if Self.Has_Body and then FCW > 0 then
+      if Self.Has_Body and then not Self.B_Sent then
          declare
             Count : constant Ada.Containers.Count_Type := List.Length;
+            Empty : Boolean;
+            --  Set if the remaining body is empty
          begin
-            From_Stream;
+            if FCW > 0 then
+               From_Stream;
 
-            --  No DATA frame has been created while the flow-control window
-            --  is open, so the remaining body is empty. The stream must still
-            --  be ended: the END_STREAM flag is set on the HEADERS frame if
-            --  created by this call, even if followed by CONTINUATION frames
-            --  (RFC 7540 6.2), otherwise an empty DATA frame is sent.
+               --  No DATA frame has been created while the flow-control
+               --  window is open, so the remaining body is empty.
 
-            if List.Length = Count and then not Self.B_Sent then
+               Empty := List.Length = Count and then not Self.B_Sent;
+
+            else
+               --  No flow-control window, the remaining body can only be
+               --  sent if empty as this does not need any window (RFC 7540
+               --  6.9 and 6.9.1).
+
+               Empty := Self.Ranges = Null_Unbounded_String
+                 and then Self.M_Body.End_Of_File;
+            end if;
+
+            --  The stream must still be ended: the END_STREAM flag is set on
+            --  the HEADERS frame if created by this call, even if followed by
+            --  CONTINUATION frames (RFC 7540 6.2), otherwise an empty DATA
+            --  frame is sent.
+
+            if Empty then
                Self.B_Sent := True;
 
                if Headers_Now then

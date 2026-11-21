@@ -912,43 +912,43 @@ begin
                SM : constant HTTP2.Stream.Set.Maps.Reference_Type :=
                       S.Reference (M.Stream_Id);
             begin
-               if (SM.Flow_Control_Window > 0
-                   and then Ctx.Settings.Flow_Control_Window > 0)
-                 or else not M.Has_Body
-               then
-                  Deferred_Messages.Delete_First;
+               --  The frames are created even if there is no flow-control
+               --  window: To_Frames only creates the DATA frames allowed by
+               --  the window, the other frames are not subject to flow
+               --  control (RFC 7540 6.9).
 
-                  --  Sends as much frame as possible that conform with the
-                  --  current flow control window limit.
+               Deferred_Messages.Delete_First;
 
-                  Answers.Append (M.To_Frames (Ctx, SM));
+               --  Sends as much frame as possible that conform with the
+               --  current flow control window limit.
 
-                  --  If some more data are available, register back the
-                  --  message to send corresponding remaining data frames.
+               Answers.Append (M.To_Frames (Ctx, SM));
 
-                  if M.More_Frames then
-                     Deferred_Messages.Prepend (M);
-                  else
-                     --  The upload has been rejected while the client is
-                     --  still sending the body. Reset the stream once the
-                     --  response is sent to stop the upload (RFC 7540 8.1).
+               --  If some more data are available, register back the
+               --  message to send corresponding remaining data frames.
 
-                     if SM.Upload_State = HTTP2.Stream.Upload_Rejected
-                       and then SM.State in HTTP2.Stream.Open
-                                          | HTTP2.Stream.Half_Closed_Local
-                     then
-                        Answers.Append
-                          (HTTP2.Frame.RST_Stream.Create
-                             (Error     => HTTP2.C_No_Error,
-                              Stream_Id => M.Stream_Id));
-                     end if;
+               if M.More_Frames then
+                  Deferred_Messages.Prepend (M);
+               else
+                  --  The upload has been rejected while the client is
+                  --  still sending the body. Reset the stream once the
+                  --  response is sent to stop the upload (RFC 7540 8.1).
 
-                     if not Response.Keep_Alive (SM.Response.all) then
-                        Will_Close := True;
-                     end if;
-
-                     Stream_Opened := @ - 1;
+                  if SM.Upload_State = HTTP2.Stream.Upload_Rejected
+                    and then SM.State in HTTP2.Stream.Open
+                                       | HTTP2.Stream.Half_Closed_Local
+                  then
+                     Answers.Append
+                       (HTTP2.Frame.RST_Stream.Create
+                          (Error     => HTTP2.C_No_Error,
+                           Stream_Id => M.Stream_Id));
                   end if;
+
+                  if not Response.Keep_Alive (SM.Response.all) then
+                     Will_Close := True;
+                  end if;
+
+                  Stream_Opened := @ - 1;
                end if;
             end;
          end if;
