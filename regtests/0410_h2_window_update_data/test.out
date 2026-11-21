@@ -1,0 +1,6 @@
+response of 300 bytes with a stream window of 100
+   callback /data
+   frames received: K_HEADERS K_DATA( 100) 
+   frames received after initial window size of 50: K_PING+ACK 
+   frames received after window update of 100: K_DATA( 50) 
+   frames received after window update of 500: K_DATA( 150)+END_STREAM 

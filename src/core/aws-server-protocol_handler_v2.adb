@@ -54,6 +54,7 @@ with AWS.Translator;
 with AWS.Utils;
 
 with AWS.HTTP2.Connection;
+with AWS.HTTP2.Frame.Data;
 with AWS.HTTP2.Frame.GoAway;
 with AWS.HTTP2.Frame.List;
 with AWS.HTTP2.Frame.Ping;
@@ -932,7 +933,13 @@ begin
       For_Every_Frame : loop
          Response.Set.Mode (Error_Answer, Response.No_Data);
 
-         if not Deferred_Messages.Is_Empty then
+         --  The frames of a message are only created once the previous ones
+         --  have been sent. The flow-control windows are updated when the
+         --  frames are sent, so they are only up to date at this point and the
+         --  DATA frames created will not be above them. This also avoids
+         --  reading more of the message body than the windows allow.
+
+         if not Deferred_Messages.Is_Empty and then Answers.Is_Empty then
             LA.Server.Slots.Mark_Phase (LA.Line, Server_Response);
 
             declare
@@ -998,12 +1005,68 @@ begin
                else
                   Stream := S (Stream_Id).Element;
 
-                  exit when Frame.Kind = K_Data
-                    and then
-                      Integer'Min
-                        (Ctx.Settings.Flow_Control_Window,
-                         S (Stream_Id).Flow_Control_Window)
-                      < Integer (Frame.Length);
+                  if Frame.Kind = K_Data then
+                     declare
+                        use Ada.Strings.Unbounded;
+
+                        Window : constant Integer :=
+                                   Integer'Min
+                                     (Ctx.Settings.Flow_Control_Window,
+                                      S (Stream_Id).Flow_Control_Window);
+                     begin
+                        if Integer (Frame.Length) > Window then
+                           --  No window, wait for a WINDOW_UPDATE frame. An
+                           --  empty DATA frame does not need any window
+                           --  (RFC 7540 6.9.1).
+
+                           exit when Window <= 0;
+
+                           --  Only part of the DATA frame is allowed by the
+                           --  window (the window can be reduced by a SETTINGS
+                           --  frame after the frame creation, RFC 7540
+                           --  6.9.2). Send this part and keep the rest.
+
+                           declare
+                              Payload : constant Stream_Element_Array :=
+                                          Translator.To_Stream_Element_Array
+                                            (To_String
+                                               (HTTP2.Frame.Data.Object
+                                                  (Frame).Payload));
+                              Last    : constant Stream_Element_Offset :=
+                                          Payload'First
+                                          + Stream_Element_Offset (Window)
+                                          - 1;
+                              Part    : constant HTTP2.Frame.Data.Object :=
+                                          HTTP2.Frame.Data.Create
+                                            (Stream_Id,
+                                             new Stream_Element_Array'
+                                               (Payload (Payload'First
+                                                         .. Last)),
+                                             End_Stream => False);
+                              Ends    : constant Boolean :=
+                                          Frame.Has_Flag
+                                            (HTTP2.Frame.End_Stream_Flag);
+                              Rest    : constant HTTP2.Frame.Data.Object :=
+                                          HTTP2.Frame.Data.Create
+                                            (Stream_Id,
+                                             new Stream_Element_Array'
+                                               (Payload (Last + 1
+                                                         .. Payload'Last)),
+                                             End_Stream => Ends);
+                           begin
+                              Stream.Send_Frame (Part);
+                              Ctx.Settings.Update_Flow_Control_Window
+                                (-Window);
+                              Answers.Replace_Element
+                                (Answers.First_Index, Rest);
+                           end;
+
+                           --  The window is now exhausted
+
+                           exit;
+                        end if;
+                     end;
+                  end if;
 
                   Stream.Send_Frame (Frame);
 
