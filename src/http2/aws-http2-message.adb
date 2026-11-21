@@ -405,13 +405,19 @@ package body AWS.HTTP2.Message is
       return AWS.HTTP2.Frame.List.Object
    is
       FCW  : Natural :=
-               Integer'Min
-                 (Stream.Flow_Control_Window,
-                  Ctx.Settings.Flow_Control_Window);
+               Integer'Max
+                 (0,
+                  Integer'Min
+                    (Stream.Flow_Control_Window,
+                     Ctx.Settings.Flow_Control_Window));
       --  Current flow control window, the corresponds to the max frame data
       --  content that will be sent. That is, the returns list will not exeed
       --  this value, the remaining frames will be created during a second call
       --  if More_Frames returns True.
+      --
+      --  A flow control window can be negative after a change of the initial
+      --  window size (RFC 7540 6.9.2), no DATA frame can be sent until it is
+      --  positive again.
 
       List : Frame.List.Object;
       --  The list of created frames
