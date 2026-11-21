@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2021-2024, AdaCore                     --
+--                     Copyright (C) 2021-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -108,6 +108,7 @@ package body AWS.HTTP2.Stream is
          End_Stream          => False,
          Content_Length      => Undefined_Length,
          Bytes_Received      => 0,
+         Upload_Size_Limit   => Undefined_Length,
          Data_Flow           => Unknown,
          Error_Detail        => <>)
       do
@@ -228,13 +229,17 @@ package body AWS.HTTP2.Stream is
          Content_Length : constant String :=
                             Self.Headers.Get (Messages.Content_Length_Token);
       begin
+         if Ctx.HTTP /= null then
+            Self.Upload_Size_Limit :=
+              Content_Length_Type
+               (Server.Config (Ctx.HTTP.all).Upload_Size_Limit);
+         end if;
+
          if Content_Length /= "" then
             Self.Content_Length := Content_Length_Type'Value (Content_Length);
 
             if Ctx.HTTP /= null
-              and then Self.Content_Length >
-                Content_Length_Type
-                  (Server.Config (Ctx.HTTP.all).Upload_Size_Limit)
+              and then Self.Content_Length > Self.Upload_Size_Limit
             then
                Self.Upload_State := Upload_Oversize;
             end if;
@@ -403,6 +408,17 @@ package body AWS.HTTP2.Stream is
                when K_Window_Update =>
                   --  Allowed for a short period of time
                   null;
+               when K_Data =>
+                  --  The stream has been reset by the server because the
+                  --  upload has been rejected, the client may still have
+                  --  DATA frames in flight. They are ignored but must still
+                  --  be accounted for flow-control (RFC 7540 5.1).
+
+                  if Self.Upload_State /= Upload_Rejected then
+                     Error := C_Stream_Closed;
+                     Info  := Error_Closed;
+                     return;
+                  end if;
                when others =>
                   Error := C_Stream_Closed;
                   Info  := Error_Closed;
@@ -506,26 +522,47 @@ package body AWS.HTTP2.Stream is
               and then (Self.End_Stream or else End_Stream);
 
          when K_Data =>
-            Self.D_Frames.Append (Frame);
-
             declare
                package WU renames AWS.HTTP2.Frame.Window_Update;
                PL : constant Positive :=
                       HTTP2.Frame.Data.Object (Frame).Payload_Length;
             begin
                Self.Bytes_Received := @ + Content_Length_Type (PL);
+
+               --  Without a content-length header the size of the body is
+               --  only known while receiving it. When the upload size limit
+               --  is exceeded the body is dropped and the stream is marked as
+               --  oversized, the server will then answer with an error. With
+               --  a content-length header this is checked in Parse_Headers.
+
+               if Self.Upload_State = Upload_Idle
+                 and then Self.Content_Length = Undefined_Length
+                 and then Self.Upload_Size_Limit /= Undefined_Length
+                 and then Self.Bytes_Received > Self.Upload_Size_Limit
+               then
+                  Self.Upload_State := Upload_Oversize;
+                  Self.D_Frames.Clear;
+               end if;
+
+               --  Data for an oversized or rejected upload are discarded but
+               --  still accounted for the connection flow-control.
+
+               if Self.Upload_State in Upload_Idle | Upload_Accepted then
+                  Self.D_Frames.Append (Frame);
+               end if;
+
                Self.Flow_Receive_Window := @ - PL;
                Ctx.Settings.Update_Flow_Receive_Window (-PL);
 
                if Self.Flow_Receive_Window
                  < Positive (Ctx.Settings.Max_Frame_Size)
-                 and then Self.Upload_State /= Upload_Rejected
+                 and then Self.Upload_State in Upload_Idle | Upload_Accepted
                then
                   WU.Create
                     (Self.Id,
                      WU.Size_Increment_Type'Last
                      - WU.Size_Increment_Type (Self.Flow_Receive_Window))
-                      .Send (Self.Sock.all);
+                    .Send (Self.Sock.all);
 
                   Self.Flow_Receive_Window :=
                     Positive (WU.Size_Increment_Type'Last);
@@ -536,9 +573,9 @@ package body AWS.HTTP2.Stream is
                then
                   declare
                      Increment : constant WU.Size_Increment_Type :=
-                                   WU.Size_Increment_Type'Last -
-                                     WU.Size_Increment_Type
-                                       (Ctx.Settings.Flow_Receive_Window);
+                       WU.Size_Increment_Type'Last
+                       - WU.Size_Increment_Type
+                           (Ctx.Settings.Flow_Receive_Window);
                   begin
                      WU.Create (0, Increment).Send (Self.Sock.all);
 

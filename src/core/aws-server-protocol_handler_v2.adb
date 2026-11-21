@@ -195,6 +195,7 @@ is
    -----------------
 
    procedure Handle_Body (Stream : HTTP2.Stream.Object) is
+
       Status : AWS.Status.Data renames Stream.Status.all;
 
       procedure Handle_POST;
@@ -312,8 +313,8 @@ is
          -----------------------
 
          package Multipart_Message is new Multipart_Message_G
-           (True, LA.Server.Properties,
-            Get_Line, Read, Read_Body, Check_Data_Timeout);
+            (True, LA.Server.Properties,
+             Get_Line, Read, Read_Body, Check_Data_Timeout);
 
          -----------
          -- Value --
@@ -476,20 +477,32 @@ is
       end if;
 
       declare
+         No_Length : constant Boolean :=
+                       Stream.Content_Length = HTTP2.Stream.Undefined_Length;
+
          --  If the upload size limit is exceeded for a SOAP request, build an
          --  appropriate error response. In standard HTTP request the body can
          --  be downloaded on the callabck if needed and validated by the user
          --  which is not possible during a SOAP request.
+         --
+         --  If there is no content-length, the upload size limit has been
+         --  exceeded while receiving the body which has been dropped, so an
+         --  error response is sent for both SOAP and standard requests (as
+         --  done for chunked encoding in HTTP/1).
 
          R : Response.Data :=
                (if Stream.Upload_State = HTTP2.Stream.Upload_Oversize
-                  and then AWS.Status.Is_SOAP (Status)
+                  and then (AWS.Status.Is_SOAP (Status) or else No_Length)
                 then Response.Build
                        (Status_Code  => Messages.S413,
                         Content_Type => MIME.Text_Plain,
                         Message_Body =>
-                          "Server upload size limit exceeded,"
-                          & " Content-Length :" & Stream.Content_Length'Image)
+                          "Server upload size limit exceeded, "
+                          & (if No_Length
+                             then "bytes received :"
+                                  & Stream.Bytes_Received'Image
+                             else "Content-Length :"
+                                  & Stream.Content_Length'Image))
                 else Server.HTTP_Utils.Build_Answer (LA.Server.all, Status));
 
          procedure Add_Header (Name, Value : String) with Inline;
@@ -911,6 +924,20 @@ begin
                   if M.More_Frames then
                      Deferred_Messages.Prepend (M);
                   else
+                     --  The upload has been rejected while the client is
+                     --  still sending the body. Reset the stream once the
+                     --  response is sent to stop the upload (RFC 7540 8.1).
+
+                     if SM.Upload_State = HTTP2.Stream.Upload_Rejected
+                       and then SM.State in HTTP2.Stream.Open
+                                          | HTTP2.Stream.Half_Closed_Local
+                     then
+                        Answers.Append
+                          (HTTP2.Frame.RST_Stream.Create
+                             (Error     => HTTP2.C_No_Error,
+                              Stream_Id => M.Stream_Id));
+                     end if;
+
                      if not Response.Keep_Alive (SM.Response.all) then
                         Will_Close := True;
                      end if;
@@ -1027,7 +1054,10 @@ begin
                end if;
 
                HTTP2.Frame.GoAway.Create
-                 (Stream_Id => Last_SID, Error => Error).Send (Sock.all);
+                 (Stream_Id => Last_SID,
+                  Error => Error,
+                  Code => Messages.S400,
+                  Message => Message).Send (Sock.all);
 
                Will_Close := True;
             end Go_Away;
@@ -1148,14 +1178,15 @@ begin
                      HTTP2.Frame.RST_Stream.Create
                        (Stream_Id => Stream_Id,
                         Error     => Error).Send (Sock.all);
+                     exit For_Every_Frame;
+
                   else
                      Go_Away
                        (Error,
                         Error'Img & " from Received_Frame "
                         & S (Stream_Id).Error_Detail'Img);
+                     exit For_Every_Frame;
                   end if;
-
-                  exit For_Every_Frame;
                end if;
 
                if S (Stream_Id).Is_Message_Ready
@@ -1173,6 +1204,10 @@ begin
                   end if;
 
                elsif S (Stream_Id).Upload_State = Stream.Upload_Oversize then
+                  --  The upload size limit is exceeded, either from the
+                  --  content-length header or while receiving a body without
+                  --  content-length. Answer now without waiting for the body.
+
                   LA.Server.Slots.Mark_Phase (LA.Line, Server_Processing);
                   Handle_Message (S (Stream_Id));
                end if;
@@ -1207,22 +1242,28 @@ exception
    when E : Net.Buffered.Data_Overflow
       | Parameters.Too_Long_Parameter
       | Parameters.Too_Many_Parameters
+      | Storage_Error
       =>
 
       if HTTP2.Debug then
          Ada.Text_IO.Put_Line ("#ex " & Exception_Message (E));
       end if;
 
-      Will_Close := True;
+      declare
+         Id : constant Exception_Id := Exception_Identity (E);
+      begin
+         Will_Close := Id /= Storage_Error'Identity;
 
-      HTTP2.Frame.GoAway.Create
-        (Stream_Id => 1,
-         Error     => AWS.HTTP2.C_Refused_Stream,
-         Code      => (if Exception_Identity (E) =
-                         Parameters.Too_Many_Parameters'Identity
-                       then Messages.S403
-                       else Messages.S400),
-         Message   => Exception_Message (E)).Send (Sock.all);
+         HTTP2.Frame.GoAway.Create
+           (Stream_Id => 1,
+            Error     => AWS.HTTP2.C_Refused_Stream,
+            Code      => (if Id = Storage_Error'Identity
+                            then Messages.S413
+                          elsif Id = Parameters.Too_Many_Parameters'Identity
+                            then Messages.S403
+                          else Messages.S400),
+            Message   => Exception_Message (E)).Send (Sock.all);
+      end;
 
       Process_Error (E);
 

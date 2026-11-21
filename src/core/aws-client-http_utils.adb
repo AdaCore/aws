@@ -134,8 +134,10 @@ package body AWS.Client.HTTP_Utils is
      (Connection : in out HTTP_Connection;
       Ctx        : in out Server.Context.Object;
       Stream     : in out HTTP2.Stream.Object;
-      Result     : out Response.Data);
-   --  Process incoming HTTP/2 frame
+      Result     : out Response.Data;
+      Expected   : HTTP2.Stream_Id := 0);
+   --  Process incoming HTTP/2 frame. If Expected is not 0, frames for any
+   --  other stream are ignored.
 
    procedure Send_H2_Request
      (Connection : in out HTTP_Connection;
@@ -471,7 +473,8 @@ package body AWS.Client.HTTP_Utils is
      (Connection : in out HTTP_Connection;
       Ctx        : in out Server.Context.Object;
       Stream     : in out HTTP2.Stream.Object;
-      Result     : out Response.Data)
+      Result     : out Response.Data;
+      Expected   : HTTP2.Stream_Id := 0)
    is
       use AWS.HTTP2;
       Frame   : constant HTTP2.Frame.Object'Class :=
@@ -523,6 +526,15 @@ package body AWS.Client.HTTP_Utils is
                end loop;
          end case;
 
+      elsif Expected /= 0 and then Frame.Stream_Id /= Expected then
+         --  A frame for another stream, this is for example a RST_STREAM
+         --  sent by the server to stop an upload after having sent the
+         --  response of a previous request. Ignore it.
+
+         Debug_Message
+           ("< ", "ignore frame " & Frame.Kind'Img
+            & " for stream" & Frame.Stream_Id'Img);
+
       else
          if not Stream.Is_Defined then
             Stream := HTTP2.Stream.Create
@@ -552,18 +564,26 @@ package body AWS.Client.HTTP_Utils is
       Stream     : in out HTTP2.Stream.Object;
       Result     : out Response.Data)
    is
+      Expected   : constant HTTP2.Stream_Id :=
+                     (if Stream.Is_Defined then Stream.Identifier else 0);
       Keep_Alive : Boolean;
    begin
       Connection.Socket.Set_Timeout (Connection.Timeouts.Receive);
 
       Response.Set.Clear (Result);
 
-      Stream := HTTP2.Stream.Undefined;
+      --  The response may have already been received while sending the
+      --  request body, see Send_H2_Request. Otherwise use a new stream object
+      --  to receive the response.
+
+      if not (Stream.Is_Defined and then Stream.Is_Message_Ready) then
+         Stream := HTTP2.Stream.Undefined;
+      end if;
 
       --  Read response frames
 
       while not Stream.Is_Message_Ready loop
-         Get_H2_Frame (Connection, Ctx, Stream, Result);
+         Get_H2_Frame (Connection, Ctx, Stream, Result, Expected);
          exit when not Response.Is_Empty (Result);
       end loop;
 
@@ -2487,6 +2507,7 @@ package body AWS.Client.HTTP_Utils is
       Request    : in out HTTP2.Message.Object)
    is
       use all type HTTP2.Frame.Kind_Type;
+      use type HTTP2.Stream.State_Kind;
       Result : Response.Data;
    begin
       All_Frames : loop
@@ -2504,7 +2525,15 @@ package body AWS.Client.HTTP_Utils is
          while Ctx.Settings.Flow_Control_Window <= 0
            or else Stream.Flow_Control_Window <= 0
          loop
-            Get_H2_Frame (Connection, Ctx, Stream, Result);
+            Get_H2_Frame
+              (Connection, Ctx, Stream, Result, Stream.Identifier);
+
+            --  The server may answer before the whole body is sent, for
+            --  example if the upload size limit is exceeded, and reset the
+            --  stream. Stop sending the body in this case.
+
+            exit All_Frames when Stream.Is_Message_Ready
+              or else Stream.State = HTTP2.Stream.Closed;
          end loop;
       end loop All_Frames;
    end Send_H2_Request;

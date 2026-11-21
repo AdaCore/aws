@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                      Copyright (C) 2021, AdaCore                         --
+--                     Copyright (C) 2021-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -57,6 +57,10 @@ package AWS.HTTP2.Frame.RST_Stream is
      with Pre => Self.Is_Defined;
    --  Send payload content
 
+   function Error (Self : Object) return Error_Codes
+     with Pre => Self.Is_Defined;
+   --  Returns the error code of the RST_Stream frame
+
    overriding function Validate
      (Self : Object; Settings : Connection.Object) return Error_Codes;
 
@@ -86,5 +90,8 @@ private
    type Object is new Frame.Object with record
       Data : Payload_View;
    end record;
+
+   function Error (Self : Object) return Error_Codes is
+     (Self.Data.P.Error_Code);
 
 end AWS.HTTP2.Frame.RST_Stream;

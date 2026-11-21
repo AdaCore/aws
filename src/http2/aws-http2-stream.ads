@@ -145,6 +145,10 @@ package AWS.HTTP2.Stream is
      with Pre => Self.Is_Defined;
    --  Number of payload bytes send over this stream
 
+   function Bytes_Received (Self : Object) return Stream_Element_Count
+     with Pre => Self.Is_Defined;
+   --  Number of payload bytes received over this stream
+
    function Status (Self : Object) return not null access AWS.Status.Data
      with Pre => Self.Is_Defined;
 
@@ -193,6 +197,7 @@ private
       Bytes_Received      : Content_Length_Type  := 0;
       Data_Flow           : Direction            := Unknown;
       Error_Detail        : Error_Details        := Error_No_Details;
+      Upload_Size_Limit   : Content_Length_Type  := 0;
    end record;
 
    function "<" (Left, Right : Object) return Boolean is (Left.Id < Right.Id);
@@ -208,6 +213,9 @@ private
 
    function Bytes_Sent (Self : Object) return Stream_Element_Count is
      (Self.Bytes_Sent);
+
+   function Bytes_Received (Self : Object) return Stream_Element_Count is
+     (Self.Bytes_Received);
 
    function Priority (Self : Object) return Byte_1 is
      (Self.Weight);
