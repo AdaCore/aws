@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2024, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -59,9 +59,14 @@ package AWS.Status.Set is
    procedure Read_Body
      (Socket            : Net.Socket_Type'Class;
       D                 : in out Data;
+      Bytes_Remaining   : in out Stream_Element_Offset;
       Upload_Size_Limit : Stream_Element_Count;
       Boundary          : String := "");
-   --  Read message body from the socket and fill the appropriate data's field
+   --  Read message body from the socket and fill the appropriate data's field.
+   --  Bytes_Remaining is decremented by the number of bytes read and
+   --  Storage_Error is raised if it becomes negative. Upload_Size_Limit is the
+   --  initial value of the counter, it is used to report the number of bytes
+   --  received in the exception message.
 
    procedure Append_Body
      (D      : in out Data;
@@ -154,6 +159,9 @@ package AWS.Status.Set is
    procedure Attachments
      (D : in out Data; Attachments : AWS.Attachments.List);
    --  Adds a list of Attachments to D
+
+   procedure Clear_Attachments (D : in out Data);
+   --  Clear all attachments from the status
 
    procedure Authenticate
      (D                      : in out Data;

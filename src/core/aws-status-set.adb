@@ -290,6 +290,15 @@ package body AWS.Status.Set is
       AWS.URL.Set.Parameters (D.URI'Access).all.Case_Sensitive (Mode);
    end Case_Sensitive_Parameters;
 
+   -----------------------
+   -- Clear_Attachments --
+   -----------------------
+
+   procedure Clear_Attachments (D : in out Data) is
+   begin
+      AWS.Attachments.Clear (D.Attachments);
+   end Clear_Attachments;
+
    ---------------------
    -- Connection_Data --
    ---------------------
@@ -463,9 +472,30 @@ package body AWS.Status.Set is
    procedure Read_Body
      (Socket            : Net.Socket_Type'Class;
       D                 : in out Data;
+      Bytes_Remaining   : in out Stream_Element_Offset;
       Upload_Size_Limit : Stream_Element_Count;
       Boundary          : String := "")
    is
+      procedure Check_Size with Inline;
+      --  Raise Storage_Error if the size of the body exceeds the upload
+      --  limit. This must be called each time data is added to the body
+      --  otherwise a body which size is unknown in advance (chunked transfer
+      --  encoding or multipart) can be used to bypass the limit.
+
+      ----------------
+      -- Check_Size --
+      ----------------
+
+      procedure Check_Size is
+      begin
+         if Bytes_Remaining < 0 then
+            raise Storage_Error
+              with "Server upload size limit exceeded, bytes received :"
+                & Stream_Element_Offset'Image
+                    (Upload_Size_Limit - Bytes_Remaining);
+         end if;
+      end Check_Size;
+
       procedure Read_Whole_Body;
       --  Read the whole body (Content_Length octets)
 
@@ -479,23 +509,6 @@ package body AWS.Status.Set is
          --  Read a chunk of data of the given Size, the corresponding data is
          --  added into the Binary_Data.
 
-         procedure Check_Size with Inline;
-         --  Raise Constraint_Error if the size exceeds the upload limit
-
-         ----------------
-         -- Check_Size --
-         ----------------
-
-         procedure Check_Size is
-         begin
-            if D.Binary_Data.Size > Upload_Size_Limit then
-               raise Storage_Error
-                 with "Server upload size limit exceeded,"
-                   & " Content-Length :"
-                   & Stream_Element_Offset'Image (D.Binary_Data.Size);
-            end if;
-         end Check_Size;
-
          ----------------
          -- Read_Chunk --
          ----------------
@@ -508,11 +521,15 @@ package body AWS.Status.Set is
                Rest := Rest - Buffer'Length;
                Net.Buffered.Read (Socket, Buffer);
                D.Binary_Data.Append (Buffer);
+
+               Bytes_Remaining := @ - Buffer'Length;
                Check_Size;
             end loop;
 
             Net.Buffered.Read (Socket, Buffer (1 .. Rest));
             D.Binary_Data.Append (Buffer (1 .. Rest), Trim => True);
+
+            Bytes_Remaining := @ - Rest;
             Check_Size;
          end Read_Chunk;
 
@@ -573,12 +590,18 @@ package body AWS.Status.Set is
          begin
             if Content'Length > Boundary'Length + 2 then
                D.Binary_Data.Append
-                 (Content (Content'First
-                    .. Content'Last - Boundary'Length - 2),
+                 (Content
+                    (Content'First .. Content'Last - Boundary'Length - 2),
                   Trim => True);
                --  Boundary'Length - 2 to remove the boundary and also the CRLF
                --  (before the boundary) which is not part of the body.
             end if;
+
+            --  Read_Until is only limited by the input line size limit so
+            --  the upload size limit has to be checked explicitly here.
+
+            Bytes_Remaining := @ - Content'Length;
+            Check_Size;
          end;
       end if;
    end Read_Body;

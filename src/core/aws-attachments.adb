@@ -180,6 +180,54 @@ package body AWS.Attachments is
       Attachments.Vector.Append (Element (Parts));
    end Add;
 
+   -----------
+   -- Clear --
+   -----------
+
+   procedure Clear (Attachments : in out List) is
+
+      procedure Clear_Content (C : in out Content);
+      --  Clear the content, deleting any associated files if they exist
+
+      -------------------
+      -- Clear_Content --
+      -------------------
+
+      procedure Clear_Content (C : in out Content) is
+      begin
+         if C.Kind = File then
+            if C.Filename /= Null_Unbounded_String then
+               declare
+                  Filename : constant String := To_String (C.Filename);
+               begin
+                  if Ada.Directories.Exists (Filename) then
+                     Ada.Directories.Delete_File (Filename);
+                  end if;
+               end;
+            end if;
+         end if;
+      exception
+         when others =>
+            null;
+      end Clear_Content;
+
+   begin
+      --  Delete attached files if they exist
+      for C of Attachments.Vector loop
+         case C.Kind is
+            when Data =>
+               Clear_Content (C.Data);
+            when Alternative =>
+               for P of C.Parts loop
+                  Clear_Content (P);
+               end loop;
+         end case;
+      end loop;
+
+      --  Finally clear the attachment list
+      Attachments.Vector.Clear;
+   end Clear;
+
    ----------------
    -- Content_Id --
    ----------------

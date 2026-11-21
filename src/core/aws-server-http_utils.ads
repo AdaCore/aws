@@ -182,6 +182,7 @@ package AWS.Server.HTTP_Utils is
    generic
       Is_H2         : Boolean;
       Server_Config : AWS.Config.Object;
+
       with function Get_Line return String;
       with procedure Read (Buffer : out Stream_Element_Array);
       with procedure Read_Body (Stat : in out Status.Data; Boundary : String);

@@ -500,7 +500,7 @@ package body AWS.Server.HTTP_Utils is
    package body Multipart_Message_G is
 
       procedure Read is new Headers.Read_G (Get_Line);
-      --  Read header using generic Get_Line
+      --  Read header using generic Read_Line
 
       -----------------
       -- File_Upload --
@@ -928,6 +928,27 @@ package body AWS.Server.HTTP_Utils is
             raise HTTP_Utils.Device_Error
               with "No space left on device while writing " & Server_Filename;
          end if;
+
+      exception
+         when Storage_Error =>
+            --  The upload size limit was exceeded while reading the part
+            --  data. The file cannot be completed so remove it, the file
+            --  object is finalized (and so closed) on scope exit.
+
+            if Mode in Attachment .. File_Upload then
+               begin
+                  if Stream_IO.Is_Open (File) then
+                     Streams.Stream_IO.Close (File);
+                  end if;
+
+                  Ada.Directories.Delete_File (Server_Filename);
+               exception
+                  when others =>
+                     null;
+               end;
+            end if;
+
+            raise;
       end Get_File_Data;
 
       -------------------------
@@ -1085,10 +1106,6 @@ package body AWS.Server.HTTP_Utils is
    is
       use type Status.Request_Method;
 
-      Status_Multipart_Boundary : Unbounded_String;
-      Status_Root_Part_CID      : Unbounded_String;
-      Status_Content_Type       : Unbounded_String;
-
       Sock : constant Net.Socket_Type'Class := Status.Socket (C_Stat);
 
       Attachments       : AWS.Attachments.List;
@@ -1099,6 +1116,19 @@ package body AWS.Server.HTTP_Utils is
                             (if Check_Upload_Size_Limit
                              then USL
                              else Stream_Element_Count'Last);
+
+      Status_Multipart_Boundary : Unbounded_String;
+      Status_Root_Part_CID      : Unbounded_String;
+      Status_Content_Type       : Unbounded_String;
+
+      Bytes_Remaining : Stream_Element_Offset := Upload_Size_Limit;
+      --  Number of bytes that can still be read from the client for the
+      --  current multipart message, boundaries, part headers and part data
+      --  included.
+
+      procedure Check_Size with Inline;
+      --  Raise Storage_Error if Body_Size exceeds Upload_Size_Limit
+
       function Get_Line return String;
       --  Read a line from Sock
 
@@ -1120,13 +1150,39 @@ package body AWS.Server.HTTP_Utils is
          HTTP_Server.Slots.Check_Data_Timeout (Line_Index);
       end Check_Data_Timeout;
 
+      ----------------
+      -- Check_Size --
+      ----------------
+
+      procedure Check_Size is
+      begin
+         if Check_Upload_Size_Limit and then Bytes_Remaining < 0 then
+            --  Clear attachments if the upload size limit is exceeded
+            Status.Set.Clear_Attachments (C_Stat);
+            Attachments.Clear;
+
+            raise Storage_Error
+              with
+                "Server upload size limit exceeded, bytes received :"
+                & Stream_Element_Offset'Image
+                    (Upload_Size_Limit - Bytes_Remaining);
+         end if;
+      end Check_Size;
+
       --------------
       -- Get_Line --
       --------------
 
       function Get_Line return String is
       begin
-         return Net.Buffered.Get_Line (Sock);
+         declare
+            Line : constant String := Net.Buffered.Get_Line (Sock);
+         begin
+            --  Add plus 2 for the CRLF at the end of the line
+            Bytes_Remaining := Bytes_Remaining - (Line'Length + 2);
+            Check_Size;
+            return Line;
+         end;
       end Get_Line;
 
       ----------
@@ -1136,6 +1192,9 @@ package body AWS.Server.HTTP_Utils is
       procedure Read (Buffer : out Stream_Element_Array) is
       begin
          Net.Buffered.Read (Sock, Buffer);
+
+         Bytes_Remaining := Bytes_Remaining - Buffer'Length;
+         Check_Size;
       end Read;
 
       ---------------
@@ -1145,7 +1204,8 @@ package body AWS.Server.HTTP_Utils is
       procedure Read_Body (Stat : in out Status.Data; Boundary : String) is
       begin
          Status.Set.Read_Body
-           (Sock, Stat, Upload_Size_Limit, Boundary => Boundary);
+           (Sock, Stat, Bytes_Remaining, Upload_Size_Limit,
+            Boundary => Boundary);
       end Read_Body;
 
       -----------------------
@@ -1227,7 +1287,8 @@ package body AWS.Server.HTTP_Utils is
          --  these are a POST form parameters.
          --  The body has the format: name1=value1&name2=value2...
 
-         Status.Set.Read_Body (Sock, C_Stat, Upload_Size_Limit);
+         Status.Set.Read_Body
+           (Sock, C_Stat, Bytes_Remaining, Upload_Size_Limit);
 
          Status.Set.Parameters_From_Body (C_Stat);
 
@@ -1261,7 +1322,8 @@ package body AWS.Server.HTTP_Utils is
          --  Let's suppose for now that all others content type data are
          --  binary data.
 
-         Status.Set.Read_Body (Sock, C_Stat, Upload_Size_Limit);
+         Status.Set.Read_Body
+           (Sock, C_Stat, Bytes_Remaining, Upload_Size_Limit);
       end if;
 
       Status.Reset_Body_Index (C_Stat);
