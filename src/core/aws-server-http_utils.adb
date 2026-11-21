@@ -1186,6 +1186,16 @@ package body AWS.Server.HTTP_Utils is
             Check_Size;
             return Line;
          end;
+
+      exception
+         when E : Net.Buffered.Data_Overflow =>
+            --  The line is longer than the input line size limit. If the
+            --  bytes read are above the upload size limit, this must be
+            --  reported as such and not as a too long line.
+
+            Bytes_Remaining := @ - Net.Buffered.Data_Overflow_Size (E);
+            Check_Size;
+            raise;
       end Get_Line;
 
       ----------

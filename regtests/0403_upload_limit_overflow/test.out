@@ -1,0 +1,8 @@
+part header line too long, upload limit below input limit
+   HTTP/1.1 413 Request Entity Too Large
+   files left in upload directory: 0
+form part too long, upload limit just above input limit
+   HTTP/1.1 413 Request Entity Too Large
+   files left in upload directory: 0
+part header line too long, upload limit above input limit
+   HTTP/1.1 400 Bad Request

@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2002-2024, AdaCore                     --
+--                     Copyright (C) 2002-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -39,6 +39,10 @@ package body AWS.Net.Buffered is
 
    Input_Limit : Positive := AWS.Default.Input_Line_Size_Limit with Atomic;
 
+   Overflow_Prefix : constant String := "Size";
+   --  Prefix of the Data_Overflow exception message, followed by the number
+   --  of bytes read.
+
    function Is_Empty
      (C : not null access constant Read_Cache) return Boolean
    is
@@ -58,6 +62,33 @@ package body AWS.Net.Buffered is
      (Socket : Socket_Type'Class)
       return not null access Write_Cache with Inline;
    --  Get the socket write cache, create the cache if it is not created
+
+   ------------------------
+   -- Data_Overflow_Size --
+   ------------------------
+
+   function Data_Overflow_Size
+     (E : Ada.Exceptions.Exception_Occurrence) return Stream_Element_Count
+   is
+      Message : constant String := Ada.Exceptions.Exception_Message (E);
+      Last    : constant Integer := Message'First + Overflow_Prefix'Length - 1;
+   begin
+      --  The size is the value after the prefix in the exception message
+      --  set by Read_Until.
+
+      if Message'Length > Overflow_Prefix'Length
+        and then Message (Message'First .. Last) = Overflow_Prefix
+      then
+         return Stream_Element_Count'Value
+                  (Message (Last + 1 .. Message'Last));
+      else
+         return Get_Input_Limit + 1;
+      end if;
+
+   exception
+      when Constraint_Error =>
+         return Get_Input_Limit + 1;
+   end Data_Overflow_Size;
 
    -----------
    -- Flush --
@@ -356,7 +387,8 @@ package body AWS.Net.Buffered is
 
                if Size (Buffer) > Stream_Element_Offset (Input_Limit) then
                   raise Data_Overflow with
-                    "Size" & Stream_Element_Offset'Image (Size (Buffer));
+                    Overflow_Prefix
+                    & Stream_Element_Offset'Image (Size (Buffer));
                end if;
 
                begin

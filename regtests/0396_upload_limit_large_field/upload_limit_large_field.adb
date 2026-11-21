@@ -124,45 +124,10 @@ procedure Upload_Limit_Large_Field is
       Net.Buffered.New_Line (S);
       Net.Buffered.Flush (S);
 
-      declare
-         Status_Line : constant String := Net.Buffered.Get_Line (S);
-         Length      : Natural := 0;
-      begin
-         Put_Line ("   " & Status_Line);
+      --  The number of bytes read when the line is found too long depends on
+      --  the socket reads, so only the status line is output.
 
-         --  For an upload size limit error, also output the message body.
-         --  The body of the 400 answer is not output as it contains the size
-         --  of the data buffered which depends on the socket reads.
-
-         if Status_Line = "HTTP/1.1 413 Request Entity Too Large" then
-            loop
-               declare
-                  Line : constant String := Net.Buffered.Get_Line (S);
-                  CL   : constant String := "Content-Length: ";
-               begin
-                  exit when Line = "";
-
-                  if Line'Length > CL'Length
-                    and then Line (Line'First .. Line'First + CL'Length - 1)
-                             = CL
-                  then
-                     Length := Natural'Value
-                       (Line (Line'First + CL'Length .. Line'Last));
-                  end if;
-               end;
-            end loop;
-
-            declare
-               Body_Message : String (1 .. Length);
-            begin
-               for C of Body_Message loop
-                  C := Net.Buffered.Get_Char (S);
-               end loop;
-
-               Put_Line ("   " & Body_Message);
-            end;
-         end if;
-      end;
+      Put_Line ("   " & Net.Buffered.Get_Line (S));
 
       Net.Shutdown (S);
       Server.Shutdown (HTTP);

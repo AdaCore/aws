@@ -606,13 +606,13 @@ package body AWS.Status.Set is
             end;
 
          exception
-            when Net.Buffered.Data_Overflow =>
+            when E : Net.Buffered.Data_Overflow =>
                --  Read_Until has read more than the input line size limit
-               --  without finding the boundary. If this is above the upload
-               --  size limit, this must be reported as such and not as a too
-               --  long line.
+               --  without finding the boundary. If the bytes read are above
+               --  the upload size limit, this must be reported as such and
+               --  not as a too long line.
 
-               Bytes_Remaining := @ - (Net.Buffered.Get_Input_Limit + 1);
+               Bytes_Remaining := @ - Net.Buffered.Data_Overflow_Size (E);
                Check_Size;
                raise;
          end;
