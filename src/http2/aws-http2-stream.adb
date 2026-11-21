@@ -673,6 +673,24 @@ package body AWS.HTTP2.Stream is
          when others =>
             null;
       end case;
+
+      --  A request is malformed if its content-length is not the sum of its
+      --  DATA frames payload (RFC 7540 8.1.2.6). This is checked above for
+      --  the DATA frames, it must also be checked when the request is ended
+      --  by a header block, for example a HEADERS frame with END_STREAM and
+      --  a non zero content-length. This is not checked for a response which
+      --  can have a content-length without payload (HEAD, 204, 304).
+
+      if Ctx.HTTP /= null
+        and then Frame.Kind in K_Headers | K_Continuation
+        and then Ends_Stream
+        and then not Was_Closed
+        and then Self.Content_Length /= Undefined_Length
+        and then Self.Bytes_Received /= Self.Content_Length
+      then
+         Error := C_Protocol_Error;
+         Info  := Error_Content_Length;
+      end if;
    end Received_Frame;
 
    ----------------
