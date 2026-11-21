@@ -143,8 +143,11 @@ package body AWS.Client.HTTP_Utils is
      (Connection : in out HTTP_Connection;
       Ctx        : in out Server.Context.Object;
       Stream     : in out HTTP2.Stream.Object;
-      Request    : in out HTTP2.Message.Object);
-   --  Send H2 request
+      Request    : in out HTTP2.Message.Object;
+      Result     : out Response.Data);
+   --  Send H2 request. Result is empty unless the server has terminated the
+   --  connection (GOAWAY) while the request was being sent, in which case it
+   --  contains the corresponding response and no response must be read.
 
    procedure Get_H2_Response
      (Connection : in out HTTP_Connection;
@@ -829,11 +832,14 @@ package body AWS.Client.HTTP_Utils is
       Request := HTTP2.Message.Create
         (Connection.F_Headers, Data, Stream.Identifier);
 
-      Send_H2_Request (Connection, Ctx, Stream, Request);
+      Send_H2_Request (Connection, Ctx, Stream, Request, Result);
 
-      --  Get response
+      --  Get response, unless the connection has been terminated by the
+      --  server while sending the request.
 
-      Get_H2_Response (Connection, Ctx, Stream, Result);
+      if Response.Is_Empty (Result) then
+         Get_H2_Response (Connection, Ctx, Stream, Result);
+      end if;
 
       Decrement_Authentication_Attempt
         (Connection, Auth_Attempts, Auth_Is_Over);
@@ -1230,11 +1236,14 @@ package body AWS.Client.HTTP_Utils is
 
             Request.Append_Body (Pref_Suf & Boundary & Pref_Suf & CRLF);
 
-            Send_H2_Request (Connection, Ctx, Stream, Request);
+            Send_H2_Request (Connection, Ctx, Stream, Request, Result);
 
-            --  Get response
+            --  Get response, unless the connection has been terminated by
+            --  the server while sending the request.
 
-            Get_H2_Response (Connection, Ctx, Stream, Result);
+            if Response.Is_Empty (Result) then
+               Get_H2_Response (Connection, Ctx, Stream, Result);
+            end if;
 
             Decrement_Authentication_Attempt
               (Connection, Auth_Attempts, Auth_Is_Over);
@@ -1705,11 +1714,14 @@ package body AWS.Client.HTTP_Utils is
 
             Request.Append_Body (Pref_Suf & Boundary & Pref_Suf & CRLF);
 
-            Send_H2_Request (Connection, Ctx, Stream, Request);
+            Send_H2_Request (Connection, Ctx, Stream, Request, Result);
 
-            --  Get response
+            --  Get response, unless the connection has been terminated by
+            --  the server while sending the request.
 
-            Get_H2_Response (Connection, Ctx, Stream, Result);
+            if Response.Is_Empty (Result) then
+               Get_H2_Response (Connection, Ctx, Stream, Result);
+            end if;
 
             Decrement_Authentication_Attempt
               (Connection, Auth_Attempts, Auth_Is_Over);
@@ -2504,12 +2516,14 @@ package body AWS.Client.HTTP_Utils is
      (Connection : in out HTTP_Connection;
       Ctx        : in out Server.Context.Object;
       Stream     : in out HTTP2.Stream.Object;
-      Request    : in out HTTP2.Message.Object)
+      Request    : in out HTTP2.Message.Object;
+      Result     : out Response.Data)
    is
       use all type HTTP2.Frame.Kind_Type;
       use type HTTP2.Stream.State_Kind;
-      Result : Response.Data;
    begin
+      Response.Set.Mode (Result, Response.No_Data);
+
       All_Frames : loop
          for F of Request.To_Frames (Ctx, Stream) loop
             Stream.Send_Frame (F);
@@ -2530,10 +2544,13 @@ package body AWS.Client.HTTP_Utils is
 
             --  The server may answer before the whole body is sent, for
             --  example if the upload size limit is exceeded, and reset the
-            --  stream. Stop sending the body in this case.
+            --  stream. It may also terminate the connection with a GOAWAY
+            --  frame which is then mapped into Result. Stop sending the body
+            --  in these cases.
 
             exit All_Frames when Stream.Is_Message_Ready
-              or else Stream.State = HTTP2.Stream.Closed;
+              or else Stream.State = HTTP2.Stream.Closed
+              or else not Response.Is_Empty (Result);
          end loop;
       end loop All_Frames;
    end Send_H2_Request;
