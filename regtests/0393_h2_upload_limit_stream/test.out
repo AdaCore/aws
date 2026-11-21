@@ -24,6 +24,8 @@ standard, no length, above limit, last frame
 standard, length, below limit
    callback / soap=FALSE uploaded=TRUE length=1000
    status=200 body="received 1000 bytes"
+form, too many parameters
+   GOAWAY C_REFUSED_STREAM last stream 21 S403 Maximum number of parameters reached: 4, see Config.Max_POST_Parameters.
 client, standard, above limit
    callback / soap=FALSE uploaded=FALSE length=0
    status=413 body="rejected by callback"

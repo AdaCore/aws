@@ -42,6 +42,8 @@ package AWS.HTTP2.Connection is
 
    type Object is tagged private;
 
+   Empty : constant Object;
+
    procedure Set
      (Self   : in out Object;
       Config : AWS.Config.Object);
@@ -147,8 +149,13 @@ private
                                     Default_Values (S.INITIAL_WINDOW_SIZE);
    end record;
 
-   function Header_Table_Size (Self : Object) return Natural is
-     (Self.Values (S.HEADER_TABLE_SIZE));
+
+   Empty : constant Object :=
+     (Values                  => [Local => Local_Default_Values,
+                                 Peer   => Peer_Default_Values],
+      Lowest_Peer_Table_Size  => Peer_Default_Values (S.HEADER_TABLE_SIZE),
+      Flow_Send_Window        => Initial_Connection_Window,
+      Flow_Receive_Window     => Initial_Connection_Window);
 
    function Enable_Push (Self : Object) return Boolean is
      (if Self.Values (S.ENABLE_PUSH) = 0 then False else True);

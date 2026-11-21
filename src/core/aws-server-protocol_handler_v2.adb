@@ -133,6 +133,11 @@ is
    Answers    : HTTP2.Frame.List.Object;
    --  Set of frames to be sent
 
+   Last_SID   : HTTP2.Stream.Id := 0;
+   --  Highest stream id opened by the client and that might have been
+   --  processed. It is sent in GOAWAY frames (RFC 7540 6.8), including when
+   --  the connection is terminated on an exception.
+
    Error_Answer : Response.Data;
    Request      : AWS.Status.Data renames LA.Stat.all;
 
@@ -873,7 +878,6 @@ begin
                         Containers.Count_Type
                           (Ctx.Settings.Max_Concurrent_Streams);
       Stream_Opened : Containers.Count_Type := 0;
-      Last_SID      : HTTP2.Stream.Id := 0;
       In_Header     : Boolean := False;
       --  Need to avoid unknown extension frame in the middle of a header block
       --  (RFC 7450, 5.5).
@@ -886,6 +890,7 @@ begin
            (1,
             HTTP2.Stream.Create (Sock,  1, Ctx.Settings.Initial_Window_Size));
          Stream_Opened := @ + 1;
+         Last_SID := 1;
 
          S (1).Status.all := Request;
 
@@ -1255,7 +1260,7 @@ exception
          Will_Close := Id /= Storage_Error'Identity;
 
          HTTP2.Frame.GoAway.Create
-           (Stream_Id => 1,
+           (Stream_Id => Last_SID,
             Error     => AWS.HTTP2.C_Refused_Stream,
             Code      => (if Id = Storage_Error'Identity
                             then Messages.S413
@@ -1280,7 +1285,7 @@ exception
       LA.Server.Slots.Mark_Phase (LA.Line, Server_Response);
 
       HTTP2.Frame.GoAway.Create
-        (Stream_Id => 1,
+        (Stream_Id => Last_SID,
          Error     => AWS.HTTP2.C_Internal_Error,
          Code      => Messages.S500,
          Message   => Response.Message_Body (Error_Answer)).Send (Sock.all);

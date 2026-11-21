@@ -34,6 +34,7 @@
 
 with Ada.Exceptions;
 with Ada.Streams;
+with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 
@@ -46,6 +47,7 @@ with AWS.Net.Buffered;
 with AWS.Response;
 with AWS.Server.Status;
 with AWS.Status;
+with AWS.Translator;
 with AWS.Utils;
 
 with AWS.HTTP2.Connection;
@@ -62,6 +64,7 @@ procedure H2_Upload_Limit_Stream is
 
    use Ada;
    use Ada.Streams;
+   use Ada.Strings.Fixed;
    use Ada.Strings.Unbounded;
    use Ada.Text_IO;
    use AWS;
@@ -71,9 +74,7 @@ procedure H2_Upload_Limit_Stream is
    Limit      : constant := 1_024;
    Chunk_Size : constant := 1_000;
 
-   type Kind_Type is (Standard, SOAP);
-
-   Server_Down : exception;
+   type Kind_Type is (Standard, SOAP, Form);
 
    HTTP : AWS.Server.HTTP;
    CNF  : Config.Object := Config.Get_Current;
@@ -97,6 +98,8 @@ procedure H2_Upload_Limit_Stream is
    Content     : Unbounded_String;
    Reset       : Unbounded_String;
    Pong        : Boolean := False;
+   Closed      : Boolean := False;
+   --  Set when the server has terminated the connection (GOAWAY)
 
    --------
    -- CB --
@@ -228,10 +231,12 @@ procedure H2_Upload_Limit_Stream is
                      HTTP2.Frame.GoAway.Object (Frame);
             begin
                Put_Line ("   GOAWAY " & G.Error'Image
+                         & " last stream" & G.Last_Stream_Id'Image
                          & (if G.Has_Data and then G.Has_Code_Message
                             then " " & G.Code'Image & " " & G.Message
                             else ""));
-               raise Server_Down;
+               Closed := True;
+               Done   := True;
             end;
 
          when others =>
@@ -308,7 +313,11 @@ procedure H2_Upload_Limit_Stream is
          List.Add ("content-type", MIME.Text_XML);
          List.Add ("soapaction", "sayHello");
       else
-         List.Add ("content-type", MIME.Text_Plain);
+         List.Add
+           ("content-type",
+            (if Kind = Form
+             then MIME.Application_Form_Data
+             else MIME.Text_Plain));
       end if;
 
       if Content_Length then
@@ -333,8 +342,13 @@ procedure H2_Upload_Limit_Stream is
 
             HTTP2.Frame.Data.Create
               (SID,
-               new Stream_Element_Array'(1 .. Stream_Element_Offset (Len)
-                                         => Character'Pos ('x')),
+               (if Kind = Form
+                then new Stream_Element_Array'
+                           (Translator.To_Stream_Element_Array
+                              (Len / 4 * "a=1&"))
+                else new Stream_Element_Array'
+                           (1 .. Stream_Element_Offset (Len)
+                            => Character'Pos ('x'))),
                End_Stream => Last).Send (Sock.all);
 
             Conn_Window := Conn_Window - Len;
@@ -347,6 +361,12 @@ procedure H2_Upload_Limit_Stream is
       while not Done loop
          Process_Frame;
       end loop;
+
+      --  The connection has been terminated by the server
+
+      if Closed then
+         return;
+      end if;
 
       --  Synchronize with the server to read any RST_STREAM for this stream
 
@@ -369,6 +389,7 @@ begin
    Config.Set.Server_Host (CNF, "localhost");
    Config.Set.Server_Port (CNF, 0);
    Config.Set.Upload_Size_Limit (CNF, Limit);
+   Config.Set.Max_POST_Parameters (CNF, 4);
    Config.Set.HTTP2_Activated (CNF, True);
 
    AWS.Server.Start (HTTP, CB'Unrestricted_Access, CNF);
@@ -412,6 +433,13 @@ begin
 
    Send ("standard, length, below limit", Standard, "/", 1_000, True);
 
+   --  A form with 6 parameters is above Max_POST_Parameters and raises an
+   --  exception while processing the request, this terminates the connection.
+   --  The GOAWAY frame must report this request stream as the last one which
+   --  might have been processed (RFC 7540 6.8), not the first stream.
+
+   Send ("form, too many parameters", Form, "/", 24, True);
+
    Net.Shutdown (Sock.all);
 
    --  Same checks with the AWS client and large bodies, all requests are
@@ -444,9 +472,6 @@ begin
    AWS.Server.Shutdown (HTTP);
 
 exception
-   when Server_Down =>
-      AWS.Server.Shutdown (HTTP);
-
    when E : others =>
       Put_Line ("Error: " & Exceptions.Exception_Information (E));
       AWS.Server.Shutdown (HTTP);

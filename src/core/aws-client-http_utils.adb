@@ -267,8 +267,14 @@ package body AWS.Client.HTTP_Utils is
       Connection.Socket := Sock;
 
       Connection.H2_Preface_Sent := False;
+      Connection.H2_GoAway       := False;
 
-      --  Set default HTTP2 connection settings
+      --  Set default HTTP2 connection settings. The connection object is reset
+      --  first as the flow-control windows of a previous connection must not
+      --  be kept: each new connection starts with the initial window (RFC
+      --  9113 6.9.2).
+
+      Connection.H2_Connection := HTTP2.Connection.Empty;
 
       Connection.H2_Settings := HTTP_Utils.Get_Settings (Connection.Config);
       HTTP2.Connection.Set (Connection.H2_Connection, Connection.H2_Settings);
@@ -510,6 +516,20 @@ package body AWS.Client.HTTP_Utils is
                            Message_Body =>
                              (if G.Has_Data then G.Data else ""));
                      end if;
+
+                     --  The connection is terminated by the server, no new
+                     --  stream must be opened on it (RFC 7540 6.8). The
+                     --  next request will open a new connection.
+
+                     Disconnect (Connection);
+
+                  else
+                     --  Graceful shutdown, the server may still answer the
+                     --  current request but no new stream must be opened on
+                     --  this connection (RFC 7540 6.8). The connection is
+                     --  closed once the response has been received.
+
+                     Connection.H2_GoAway := True;
                   end if;
                end;
 
@@ -636,7 +656,7 @@ package body AWS.Client.HTTP_Utils is
             end if;
          end;
 
-         if not Connection.Persistent then
+         if not Connection.Persistent or else Connection.H2_GoAway then
             Disconnect (Connection);
          end if;
       end if;
