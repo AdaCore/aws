@@ -98,7 +98,12 @@ is
    procedure Handle_Message (Stream : in out HTTP2.Stream.Object);
 
    function Handle_Message
-     (Stream : HTTP2.Stream.Object) return AWS.HTTP2.Message.Object;
+     (Stream       : HTTP2.Stream.Object;
+      Upload_Error : String := "") return AWS.HTTP2.Message.Object;
+   --  Create the response for the request on Stream. If Upload_Error is not
+   --  empty, the upload size limit has been exceeded while storing the body
+   --  and a 413 response is created with this message without calling the
+   --  user's callback.
 
    procedure Handle_Body (Stream : HTTP2.Stream.Object);
 
@@ -448,7 +453,8 @@ is
    --------------------
 
    function Handle_Message
-     (Stream : HTTP2.Stream.Object) return AWS.HTTP2.Message.Object
+     (Stream       : HTTP2.Stream.Object;
+      Upload_Error : String := "") return AWS.HTTP2.Message.Object
    is
       Status : AWS.Status.Data renames Stream.Status.all;
    begin
@@ -496,7 +502,12 @@ is
          --  done for chunked encoding in HTTP/1).
 
          R : Response.Data :=
-               (if Stream.Upload_State = HTTP2.Stream.Upload_Oversize
+               (if Upload_Error /= ""
+                then Response.Build
+                       (Status_Code  => Messages.S413,
+                        Content_Type => MIME.Text_Plain,
+                        Message_Body => Upload_Error)
+                elsif Stream.Upload_State = HTTP2.Stream.Upload_Oversize
                   and then (AWS.Status.Is_SOAP (Status) or else No_Length)
                 then Response.Build
                        (Status_Code  => Messages.S413,
@@ -766,24 +777,41 @@ is
 
       AWS.Status.Set.Keep_Alive (Status, not Will_Close);
 
-      if not Oversize then
-         Handle_Body (Stream);
-      end if;
-
-      --  Set back the status caller
-
-      LA.Stat := Stream.Status;
-
       declare
-         M : constant HTTP2.Message.Object := Handle_Message (Stream);
+         use Ada.Strings.Unbounded;
+         Upload_Error : Unbounded_String;
       begin
-         if Oversize then
-            Stream.Upload_Decision (Allow => not M.Is_Defined);
+         if not Oversize then
+            begin
+               Handle_Body (Stream);
+            exception
+               when E : Storage_Error =>
+                  --  The upload size limit has been exceeded while storing
+                  --  the body, for example on the decoded size of a gzip
+                  --  body. Only this request is answered with an error, the
+                  --  whole request has been received so the connection and
+                  --  the other streams are not concerned.
+
+                  Upload_Error := To_Unbounded_String (Exception_Message (E));
+            end;
          end if;
 
-         if M.Is_Defined then
-            Deferred_Messages.Append (M);
-         end if;
+         --  Set back the status caller
+
+         LA.Stat := Stream.Status;
+
+         declare
+            M : constant HTTP2.Message.Object :=
+                  Handle_Message (Stream, To_String (Upload_Error));
+         begin
+            if Oversize then
+               Stream.Upload_Decision (Allow => not M.Is_Defined);
+            end if;
+
+            if M.Is_Defined then
+               Deferred_Messages.Append (M);
+            end if;
+         end;
       end;
    end Handle_Message;
 
