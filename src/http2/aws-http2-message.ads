@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                      Copyright (C) 2021, AdaCore                         --
+--                     Copyright (C) 2021-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -97,13 +97,15 @@ package AWS.HTTP2.Message is
       Ctx    : Server.Context.Object;
       Stream : HTTP2.Stream.Object) return AWS.HTTP2.Frame.List.Object
      with Pre  => Self.Is_Defined,
-          Post => To_Frames'Result.Length > 0
+          Post => (To_Frames'Result.Length > 0 or else Self.More_Frames)
                     and then
                   (for all P of To_Frames'Result => P.Is_Defined);
    --  Get frames for this message. The headers is returned as an HEADERS frame
    --  and the payload as a DATA frame. The list may not contain the while data
    --  payload depending on the current flow control window. If some more data
-   --  is available, More_Frame below will return true.
+   --  is available, More_Frame below will return true. The list is empty if
+   --  the headers have already been sent and no DATA frame can be sent with
+   --  the current flow control window.
 
    function More_Frames (Self : Object) return Boolean
      with Pre => Self.Is_Defined;
