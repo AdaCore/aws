@@ -63,6 +63,21 @@ package body AWS.HTTP2.Stream is
          pragma Assert (F.Kind = K_Data);
 
          Frame.Data.Object (F).Append (Status);
+
+         --  With a Content-Encoding (gzip) the body is decoded while being
+         --  stored, its size can then be far above the number of bytes
+         --  received. The upload size limit is checked on the decoded size
+         --  too, unless the upload has been accepted by the user.
+
+         if Self.Upload_State = Upload_Idle
+           and then Self.Upload_Size_Limit /= Undefined_Length
+           and then AWS.Status.Binary_Size (Status) > Self.Upload_Size_Limit
+         then
+            raise Storage_Error
+              with "Server upload size limit exceeded, decoded size :"
+                & Stream_Element_Offset'Image
+                    (AWS.Status.Binary_Size (Status));
+         end if;
       end loop;
 
       AWS.Status.Set.Uploaded (Status);

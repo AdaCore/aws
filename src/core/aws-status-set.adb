@@ -493,6 +493,17 @@ package body AWS.Status.Set is
               with "Server upload size limit exceeded, bytes received :"
                 & Stream_Element_Offset'Image
                     (Upload_Size_Limit - Bytes_Remaining);
+
+         --  With a Content-Encoding (gzip) the body is decoded while being
+         --  stored, its size can then be far above the number of bytes
+         --  received. The limit is checked on the decoded size too.
+
+         elsif D.Binary_Data /= null
+           and then D.Binary_Data.Size > Upload_Size_Limit
+         then
+            raise Storage_Error
+              with "Server upload size limit exceeded, decoded size :"
+                & Stream_Element_Offset'Image (D.Binary_Data.Size);
          end if;
       end Check_Size;
 

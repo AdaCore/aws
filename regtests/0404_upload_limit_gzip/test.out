@@ -1,0 +1,10 @@
+HTTP/1, decoded size below limit, compressed size below limit: TRUE
+   callback decoded size=500
+   status=200
+HTTP/1, decoded size above limit, compressed size below limit: TRUE
+   status=413
+HTTP/2, decoded size below limit, compressed size below limit: TRUE
+   callback decoded size=500
+   status=200
+HTTP/2, decoded size above limit, compressed size below limit: TRUE
+   status=413
