@@ -1014,10 +1014,14 @@ begin
                                      (Ctx.Settings.Flow_Control_Window,
                                       S (Stream_Id).Flow_Control_Window);
                      begin
-                        if Integer (Frame.Length) > Window then
-                           --  No window, wait for a WINDOW_UPDATE frame. An
-                           --  empty DATA frame does not need any window
-                           --  (RFC 7540 6.9.1).
+                        --  An empty DATA frame does not need any window, it is
+                        --  sent even if the window is negative after a
+                        --  SETTINGS frame (RFC 7540 6.9.1 and 6.9.2).
+
+                        if Frame.Length > 0
+                          and then Integer (Frame.Length) > Window
+                        then
+                           --  No window, wait for a WINDOW_UPDATE frame
 
                            exit when Window <= 0;
 
