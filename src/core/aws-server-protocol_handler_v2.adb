@@ -1342,28 +1342,25 @@ exception
    when E : Net.Buffered.Data_Overflow
       | Parameters.Too_Long_Parameter
       | Parameters.Too_Many_Parameters
-      | Storage_Error
       =>
+      --  The upload size limit errors (Storage_Error) are handled on the
+      --  request stream (see Handle_Message), any other Storage_Error is a
+      --  server failure handled below.
 
       if HTTP2.Debug then
          Ada.Text_IO.Put_Line ("#ex " & Exception_Message (E));
       end if;
 
-      declare
-         Id : constant Exception_Id := Exception_Identity (E);
-      begin
-         Will_Close := Id /= Storage_Error'Identity;
+      Will_Close := True;
 
-         HTTP2.Frame.GoAway.Create
-           (Stream_Id => Last_SID,
-            Error     => AWS.HTTP2.C_Refused_Stream,
-            Code      => (if Id = Storage_Error'Identity
-                            then Messages.S413
-                          elsif Id = Parameters.Too_Many_Parameters'Identity
-                            then Messages.S403
-                          else Messages.S400),
-            Message   => Exception_Message (E)).Send (Sock.all);
-      end;
+      HTTP2.Frame.GoAway.Create
+        (Stream_Id => Last_SID,
+         Error     => AWS.HTTP2.C_Refused_Stream,
+         Code      => (if Exception_Identity (E) =
+                         Parameters.Too_Many_Parameters'Identity
+                       then Messages.S403
+                       else Messages.S400),
+         Message   => Exception_Message (E)).Send (Sock.all);
 
       Process_Error (E);
 

@@ -1,0 +1,6 @@
+   callback /fail
+request /fail
+   status=S500
+   callback /ok
+request /ok
+   status=S200
