@@ -150,6 +150,9 @@ is
    procedure Finalize;
    --  Free resources on return from Protocol_Handler_V2
 
+   function Has_Pending_Data return Boolean;
+   --  Returns True if a DATA frame is waiting to be sent in Answers
+
    procedure Process_Error (E : Exception_Occurrence);
    --  Call LA.Server.Exception_Handler and Log_Commit in last exception
    --  handlers.
@@ -816,6 +819,21 @@ is
       end;
    end Handle_Message;
 
+   ----------------------
+   -- Has_Pending_Data --
+   ----------------------
+
+   function Has_Pending_Data return Boolean is
+   begin
+      for F of Answers loop
+         if F.Kind = K_Data then
+            return True;
+         end if;
+      end loop;
+
+      return False;
+   end Has_Pending_Data;
+
    -------------------
    -- Process_Error --
    -------------------
@@ -933,13 +951,17 @@ begin
       For_Every_Frame : loop
          Response.Set.Mode (Error_Answer, Response.No_Data);
 
-         --  The frames of a message are only created once the previous ones
-         --  have been sent. The flow-control windows are updated when the
-         --  frames are sent, so they are only up to date at this point and the
-         --  DATA frames created will not be above them. This also avoids
-         --  reading more of the message body than the windows allow.
+         --  The frames of a message are only created once the DATA frames
+         --  previously created have been sent. The flow-control windows are
+         --  updated when the DATA frames are sent, so they are only up to date
+         --  at this point and the DATA frames created will not be above them.
+         --  This also avoids reading more of the message body than the windows
+         --  allow. The other frames waiting to be sent, for example a PING or
+         --  SETTINGS acknowledgment, are not subject to flow control (RFC 7540
+         --  6.9) and must not delay the response as no other frame may be
+         --  received from the peer.
 
-         if not Deferred_Messages.Is_Empty and then Answers.Is_Empty then
+         if not Deferred_Messages.Is_Empty and then not Has_Pending_Data then
             LA.Server.Slots.Mark_Phase (LA.Line, Server_Response);
 
             declare

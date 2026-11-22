@@ -1,0 +1,6 @@
+PING and request sent together
+   callback /ping
+   frames received: K_PING+ACK K_HEADERS K_DATA+END_STREAM 
+SETTINGS and request sent together
+   callback /set
+   frames received: K_SETTINGS+ACK K_HEADERS K_DATA+END_STREAM 
