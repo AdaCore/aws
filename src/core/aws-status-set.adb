@@ -477,10 +477,10 @@ package body AWS.Status.Set is
       Boundary          : String := "")
    is
       procedure Check_Size with Inline;
-      --  Raise Storage_Error if the size of the body exceeds the upload
-      --  limit. This must be called each time data is added to the body
-      --  otherwise a body which size is unknown in advance (chunked transfer
-      --  encoding or multipart) can be used to bypass the limit.
+      --  Raise Upload_Size_Limit_Error if the size of the body exceeds the
+      --  upload limit. This must be called each time data is added to the
+      --  body otherwise a body which size is unknown in advance (chunked
+      --  transfer encoding or multipart) can be used to bypass the limit.
 
       function Decoded_Size return Stream_Element_Offset is
         (if D.Binary_Data = null
@@ -498,7 +498,7 @@ package body AWS.Status.Set is
       procedure Check_Size is
       begin
          if Bytes_Remaining < 0 then
-            raise Storage_Error
+            raise Upload_Size_Limit_Error
               with "Server upload size limit exceeded, bytes received :"
                 & Stream_Element_Offset'Image
                     (Upload_Size_Limit - Bytes_Remaining);
@@ -508,7 +508,7 @@ package body AWS.Status.Set is
          --  received. The limit is checked on the decoded size too.
 
          elsif Decoded_Size > Upload_Size_Limit then
-            raise Storage_Error
+            raise Upload_Size_Limit_Error
               with "Server upload size limit exceeded, decoded size :"
                 & Stream_Element_Offset'Image (Decoded_Size);
          end if;

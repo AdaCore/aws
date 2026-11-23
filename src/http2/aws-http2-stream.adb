@@ -83,7 +83,7 @@ package body AWS.HTTP2.Stream is
            and then Self.Upload_Size_Limit /= Undefined_Length
            and then Decoded_Size > Self.Upload_Size_Limit
          then
-            raise Storage_Error
+            raise Upload_Size_Limit_Error
               with "Server upload size limit exceeded, decoded size :"
                 & Stream_Element_Offset'Image (Decoded_Size);
          end if;

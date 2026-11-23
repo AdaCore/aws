@@ -284,7 +284,7 @@ begin
                           (LA.Server.all, LA.Line, Request, LA.Expect_100,
                            Check_Upload_Size_Limit => True);
                      exception
-                        when E : Storage_Error =>
+                        when E : Upload_Size_Limit_Error =>
                            Will_Close := True;
 
                            Error_Answer :=

@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2024, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -42,5 +42,10 @@ package AWS with Pure is
    type HTTP_Protocol is (HTTPv1, HTTPv2);
 
    CRLF : constant String := String'[ASCII.CR, ASCII.LF];
+
+   Upload_Size_Limit_Error : exception;
+   --  Raised when the body of a request received by the server is above the
+   --  upload size limit (see AWS.Config.Upload_Size_Limit), either the number
+   --  of bytes received or the decoded size of a compressed body.
 
 end AWS;

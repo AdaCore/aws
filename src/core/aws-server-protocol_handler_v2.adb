@@ -789,7 +789,7 @@ is
             begin
                Handle_Body (Stream);
             exception
-               when E : Storage_Error =>
+               when E : Upload_Size_Limit_Error =>
                   --  The upload size limit has been exceeded while storing
                   --  the body, for example on the decoded size of a gzip
                   --  body. Only this request is answered with an error, the
@@ -1365,9 +1365,9 @@ exception
       | Parameters.Too_Long_Parameter
       | Parameters.Too_Many_Parameters
       =>
-      --  The upload size limit errors (Storage_Error) are handled on the
-      --  request stream (see Handle_Message), any other Storage_Error is a
-      --  server failure handled below.
+      --  The upload size limit errors (Upload_Size_Limit_Error) are handled on
+      --  the request stream (see Handle_Message), a Storage_Error is a server
+      --  failure handled below.
 
       if HTTP2.Debug then
          Ada.Text_IO.Put_Line ("#ex " & Exception_Message (E));

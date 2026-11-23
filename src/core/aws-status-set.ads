@@ -64,9 +64,10 @@ package AWS.Status.Set is
       Boundary          : String := "");
    --  Read message body from the socket and fill the appropriate data's field.
    --  Bytes_Remaining is decremented by the number of bytes read and
-   --  Storage_Error is raised if it becomes negative. Upload_Size_Limit is the
-   --  initial value of the counter, it is used to report the number of bytes
-   --  received in the exception message.
+   --  Upload_Size_Limit_Error is raised if it becomes negative or if the
+   --  decoded size of the body is above Upload_Size_Limit. Upload_Size_Limit
+   --  is the initial value of the counter, it is used to report the number of
+   --  bytes received in the exception message.
 
    procedure Append_Body
      (D      : in out Data;

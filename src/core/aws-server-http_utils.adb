@@ -930,7 +930,7 @@ package body AWS.Server.HTTP_Utils is
          end if;
 
       exception
-         when Storage_Error =>
+         when Upload_Size_Limit_Error =>
             --  The upload size limit was exceeded while reading the part
             --  data. The file cannot be completed so remove it, the file
             --  object is finalized (and so closed) on scope exit.
@@ -1127,7 +1127,7 @@ package body AWS.Server.HTTP_Utils is
       --  included.
 
       procedure Check_Size with Inline;
-      --  Raise Storage_Error if Body_Size exceeds Upload_Size_Limit
+      --  Raise Upload_Size_Limit_Error if Body_Size exceeds Upload_Size_Limit
 
       function Get_Line return String;
       --  Read a line from Sock
@@ -1164,7 +1164,7 @@ package body AWS.Server.HTTP_Utils is
             Status.Set.Clear_Attachments (C_Stat);
             AWS.Attachments.Reset (Attachments, Delete_Files => True);
 
-            raise Storage_Error
+            raise Upload_Size_Limit_Error
               with
                 "Server upload size limit exceeded, bytes received :"
                 & Stream_Element_Offset'Image
