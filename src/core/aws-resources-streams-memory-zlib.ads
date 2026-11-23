@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2003-2024, AdaCore                     --
+--                     Copyright (C) 2003-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -68,11 +68,24 @@ package AWS.Resources.Streams.Memory.ZLib is
      with Inline;
    --  Initialize the decompression
 
+   procedure Set_Size_Limit
+     (Resource : in out Stream_Type;
+      Limit    : Stream_Element_Offset)
+     with Inline;
+   --  Set the maximum number of compressed/decompressed bytes stored in the
+   --  memory stream by Append. It is used by the server to enforce the
+   --  upload size limit on the decoded size of a compressed request body.
+   --  Undefined_Length (the default) means no limit.
+
    overriding procedure Append
      (Resource : in out Stream_Type;
       Buffer   : Stream_Element_Array;
       Trim     : Boolean := False);
-   --  Compress/decompress and Append Buffer into the memory stream
+   --  Compress/decompress and Append Buffer into the memory stream. If a size
+   --  limit has been set and the size of the memory stream would be above it,
+   --  AWS.Upload_Size_Limit_Error is raised. The size limit is checked on
+   --  each block of compressed/decompressed data, the data are not processed
+   --  further once it is exceeded.
 
    overriding procedure Read
      (Resource : in out Stream_Type;
@@ -97,8 +110,9 @@ private
       Self    : Stream_Access := Stream_Type'Unchecked_Access;
       --  We need it for auto flush in the Size routine call
 
-      Filter  : ZL.Filter_Type;
-      Flushed : Boolean;
+      Filter     : ZL.Filter_Type;
+      Flushed    : Boolean;
+      Size_Limit : Stream_Element_Offset := Undefined_Length;
    end record;
 
 end AWS.Resources.Streams.Memory.ZLib;

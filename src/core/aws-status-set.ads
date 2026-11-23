@@ -77,6 +77,16 @@ package AWS.Status.Set is
    --  memory space in body's buffer is released. Ideally Trim should be
    --  set to True only when appending the last chunk of data.
 
+   procedure Decoded_Size_Limit
+     (D     : in out Data;
+      Limit : Stream_Element_Offset);
+   --  Set the maximum decoded size of a compressed message body (Content-
+   --  Encoding gzip), Upload_Size_Limit_Error is raised when appending data
+   --  to the body makes its decoded size above Limit. The decoding is checked
+   --  on each decoded block and stopped as soon as Limit is exceeded. Limit
+   --  set to Resources.Undefined_Length means no limit. Nothing is done if
+   --  the message body is not compressed.
+
    procedure Keep_Alive (D : in out Data; Flag : Boolean) with
      Post => Status.Keep_Alive (D) = Flag;
    --  Set the Keep-Alive flag for the current HTTP connection

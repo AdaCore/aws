@@ -38,7 +38,6 @@ with AWS.HTTP2.Frame.Window_Update;
 with AWS.HTTP2.HPACK;
 with AWS.Server.Context;
 with AWS.Messages;
-with AWS.Resources.Streams.Memory;
 with AWS.Response.Set;
 with AWS.Status.Set;
 
@@ -59,34 +58,23 @@ package body AWS.HTTP2.Stream is
    -----------------
 
    procedure Append_Body (Self : Object; Status : in out AWS.Status.Data) is
-
-      function Decoded_Size return Stream_Element_Offset is
-        (Resources.Streams.Memory.Stream_Type
-           (AWS.Status.Binary_Data (Status).all).Size);
-      --  Returns the number of bytes stored so far in the body. The Size
-      --  routine of the stream must not be dispatched to: for a gzip body it
-      --  terminates the decoding, the data appended afterwards could not be
-      --  decoded anymore.
-
    begin
+      --  With a Content-Encoding (gzip) the body is decoded while being
+      --  stored, its size can then be far above the number of bytes received.
+      --  The upload size limit is enforced on the decoded size too while
+      --  decoding, unless the upload has been accepted by the user.
+
+      if not Self.D_Frames.Is_Empty then
+         AWS.Status.Set.Decoded_Size_Limit
+           (Status,
+            (if Self.Upload_State = Upload_Idle
+             then Self.Upload_Size_Limit
+             else Undefined_Length));
+      end if;
+
       for F of Self.D_Frames loop
          pragma Assert (F.Kind = K_Data);
-
          Frame.Data.Object (F).Append (Status);
-
-         --  With a Content-Encoding (gzip) the body is decoded while being
-         --  stored, its size can then be far above the number of bytes
-         --  received. The upload size limit is checked on the decoded size
-         --  too, unless the upload has been accepted by the user.
-
-         if Self.Upload_State = Upload_Idle
-           and then Self.Upload_Size_Limit /= Undefined_Length
-           and then Decoded_Size > Self.Upload_Size_Limit
-         then
-            raise Upload_Size_Limit_Error
-              with "Server upload size limit exceeded, decoded size :"
-                & Stream_Element_Offset'Image (Decoded_Size);
-         end if;
       end loop;
 
       AWS.Status.Set.Uploaded (Status);
