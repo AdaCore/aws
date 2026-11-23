@@ -38,6 +38,7 @@ with AWS.HTTP2.Frame.Window_Update;
 with AWS.HTTP2.HPACK;
 with AWS.Server.Context;
 with AWS.Messages;
+with AWS.Resources.Streams.Memory;
 with AWS.Response.Set;
 with AWS.Status.Set;
 
@@ -58,6 +59,15 @@ package body AWS.HTTP2.Stream is
    -----------------
 
    procedure Append_Body (Self : Object; Status : in out AWS.Status.Data) is
+
+      function Decoded_Size return Stream_Element_Offset is
+        (Resources.Streams.Memory.Stream_Type
+           (AWS.Status.Binary_Data (Status).all).Size);
+      --  Returns the number of bytes stored so far in the body. The Size
+      --  routine of the stream must not be dispatched to: for a gzip body it
+      --  terminates the decoding, the data appended afterwards could not be
+      --  decoded anymore.
+
    begin
       for F of Self.D_Frames loop
          pragma Assert (F.Kind = K_Data);
@@ -71,12 +81,11 @@ package body AWS.HTTP2.Stream is
 
          if Self.Upload_State = Upload_Idle
            and then Self.Upload_Size_Limit /= Undefined_Length
-           and then AWS.Status.Binary_Size (Status) > Self.Upload_Size_Limit
+           and then Decoded_Size > Self.Upload_Size_Limit
          then
             raise Storage_Error
               with "Server upload size limit exceeded, decoded size :"
-                & Stream_Element_Offset'Image
-                    (AWS.Status.Binary_Size (Status));
+                & Stream_Element_Offset'Image (Decoded_Size);
          end if;
       end loop;
 

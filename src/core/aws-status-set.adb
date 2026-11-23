@@ -482,6 +482,15 @@ package body AWS.Status.Set is
       --  otherwise a body which size is unknown in advance (chunked transfer
       --  encoding or multipart) can be used to bypass the limit.
 
+      function Decoded_Size return Stream_Element_Offset is
+        (if D.Binary_Data = null
+         then 0
+         else Resources.Streams.Memory.Stream_Type (D.Binary_Data.all).Size);
+      --  Returns the number of bytes stored so far in the body. The Size
+      --  routine of the stream must not be dispatched to: for a gzip body it
+      --  terminates the decoding, the data appended afterwards could not be
+      --  decoded anymore.
+
       ----------------
       -- Check_Size --
       ----------------
@@ -498,12 +507,10 @@ package body AWS.Status.Set is
          --  stored, its size can then be far above the number of bytes
          --  received. The limit is checked on the decoded size too.
 
-         elsif D.Binary_Data /= null
-           and then D.Binary_Data.Size > Upload_Size_Limit
-         then
+         elsif Decoded_Size > Upload_Size_Limit then
             raise Storage_Error
               with "Server upload size limit exceeded, decoded size :"
-                & Stream_Element_Offset'Image (D.Binary_Data.Size);
+                & Stream_Element_Offset'Image (Decoded_Size);
          end if;
       end Check_Size;
 
