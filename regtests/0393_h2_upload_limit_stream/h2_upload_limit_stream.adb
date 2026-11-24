@@ -25,8 +25,10 @@
 --  rejected upload does not close it.
 --
 --  After each answer a PING is sent and frames are read until the PING ACK is
---  received. This makes the output deterministic as any RST_STREAM sent by
---  the server for the current stream is then guaranteed to be read.
+--  received. As the server sends a PING ACK before the other frames waiting
+--  to be sent (RFC 7540 6.7), the RST_STREAM sent by the server to stop an
+--  upload may be received after it. In this case frames are also read until
+--  this RST_STREAM is received. This makes the output deterministic.
 --
 --  The second part uses the AWS client with bodies larger than the initial
 --  flow-control window. In this case the server answers while the client is
@@ -375,6 +377,30 @@ procedure H2_Upload_Limit_Stream is
       while not Pong loop
          Process_Frame;
       end loop;
+
+      --  The server resets the stream once the response is sent if it has
+      --  rejected the upload before the end of the request body (RFC 7540
+      --  8.1): when receiving the headers if the content-length is above the
+      --  limit, or when receiving the DATA frame exceeding the limit if this
+      --  frame does not end the stream. The RST_STREAM may be received after
+      --  the PING ACK, wait for it.
+
+      declare
+         Rejected_Before_End : constant Boolean :=
+                                 To_String (Status_Code) = "413"
+                                 and then
+                                   (if Content_Length
+                                    then Size > Limit
+                                    else Chunk_Size * (Limit / Chunk_Size + 1)
+                                           < Size);
+      begin
+         while Rejected_Before_End
+           and then Reset = Null_Unbounded_String
+           and then not Closed
+         loop
+            Process_Frame;
+         end loop;
+      end;
 
       Put_Line
         ("   status=" & To_String (Status_Code)
