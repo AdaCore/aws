@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                    Copyright (C) 2021-2024, AdaCore                      --
+--                    Copyright (C) 2021-2026, AdaCore                      --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -118,13 +118,14 @@ package body AWS.HTTP2.Connection is
       elsif Frame.Kind = K_Settings
         and then not Frame.Has_Flag (HTTP2.Frame.Ack_Flag)
       then
+         --  Apply the settings and acknowledge them (RFC 7540 6.5.3)
+
          Handle (HTTP2.Frame.Settings.Object (Frame));
          Answers.Prepend (HTTP2.Frame.Settings.Ack);
 
-      elsif Frame.Kind = K_Settings
-        and then Frame.Has_Flag (HTTP2.Frame.Ack_Flag)
-      then
-         Answers.Prepend (HTTP2.Frame.Settings.Ack);
+         --  A SETTINGS frame with the ACK flag set acknowledges the settings
+         --  sent to the peer (RFC 7540 6.5 and 6.5.3), it must not be
+         --  acknowledged itself.
 
       elsif Frame.Kind = K_Window_Update then
          Handle (HTTP2.Frame.Window_Update.Object (Frame));

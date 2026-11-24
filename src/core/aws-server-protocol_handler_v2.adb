@@ -909,9 +909,19 @@ begin
          Ctx.Settings.Set (Sock.all);
       end if;
 
-      --  Now send AWS settings frame
+      --  Now send AWS settings frame, it must be the first frame sent by the
+      --  server (RFC 7540 3.5).
 
       Queue_Settings_Frame;
+
+      --  Acknowledge the client settings frame (RFC 7540 6.5.3). When
+      --  upgrading from HTTP/1 the settings are sent in the HTTP2-Settings
+      --  header, the 101 response is then the acknowledgment (RFC 7540
+      --  3.2.1).
+
+      if AWS.Status.Protocol (Request) /= AWS.Status.H2C then
+         HTTP2.Frame.Settings.Ack.Send (Sock.all);
+      end if;
    end if;
 
    --  The maximum number of simultaneous stream has now been negociated
@@ -1217,10 +1227,10 @@ begin
                --  The case when all settings parameters are unknown.
                --  An endpoint that receives a SETTINGS frame with any unknown
                --  or unsupported identifier MUST ignore that setting.
-               --  (RFC 7540, 6.5.2.).
+               --  (RFC 7540, 6.5.2.). The frame must still be acknowledged
+               --  (RFC 7540 6.5.3).
 
-               HTTP2.Frame.Ping.Create
-                 (Flags => HTTP2.Frame.End_Stream_Flag).Send (Sock.all);
+               HTTP2.Frame.Settings.Ack.Send (Sock.all);
 
             elsif Frame.Kind = K_Push_Promise then
                --  A server cannot receive a push-promise frame

@@ -2596,6 +2596,10 @@ package body AWS.Client.HTTP_Utils is
                   HTTP2.Connection.Set
                     (Connection.H2_Connection,
                      HTTP2.Frame.Settings.Values (S_Frame));
+
+                  --  Acknowledge the server settings (RFC 7540 6.5.3)
+
+                  HTTP2.Frame.Settings.Ack.Send (Connection.Socket.all);
                end if;
             end;
          end if;
