@@ -182,6 +182,13 @@ package AWS.HTTP2.Stream is
      with Pre => Self.Is_Defined;
    --  Returns error detail
 
+   procedure Set_Upgrade_Request (Self : in out Object)
+     with Pre  => Self.Is_Defined and then Self.State = Idle,
+          Post => Self.State = Half_Closed_Remote;
+   --  The stream is used to answer the HTTP/1.1 request upgraded to HTTP/2,
+   --  it is half-closed (remote) as the request has been received (RFC 7540
+   --  3.2).
+
    procedure Release (Self : in out Object)
      with Pre  => Self.Is_Defined,
           Post => Self.Is_Released;

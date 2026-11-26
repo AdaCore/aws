@@ -1066,8 +1066,13 @@ package body AWS.Status.Set is
             end;
          end loop;
 
-         if AWS.Headers.Get (D.Header, Messages.Upgrade_Token) =
-           Messages.H2C_Token
+         --  The protocol names of the Upgrade header list are
+         --  case-insensitive. The upgrade is validated by the server.
+
+         if AWS.Headers.Values.Unnamed_Value_Exists
+              (AWS.Headers.Get_Values (D.Header, Messages.Upgrade_Token),
+               Messages.H2C_Token,
+               Case_Sensitive => False)
          then
             D.Protocol := Upgrade_To_H2C;
          end if;

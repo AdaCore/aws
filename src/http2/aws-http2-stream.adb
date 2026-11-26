@@ -896,6 +896,17 @@ package body AWS.HTTP2.Stream is
       end if;
    end Send_Frame;
 
+   -------------------------
+   -- Set_Upgrade_Request --
+   -------------------------
+
+   procedure Set_Upgrade_Request (Self : in out Object) is
+   begin
+      Self.State     := Half_Closed_Remote;
+      Self.Is_Ready  := True;
+      Self.Data_Flow := Receiving;
+   end Set_Upgrade_Request;
+
    --------------------------------
    -- Update_Flow_Control_Window --
    --------------------------------

@@ -885,8 +885,6 @@ is
       Create (To_Set (LA.Server.Properties)).Send (Sock.all);
    end Queue_Settings_Frame;
 
-   H2C_Answer : AWS.HTTP2.Frame.List.Object;
-
 begin
    Will_Close := False;
 
@@ -1058,15 +1056,26 @@ begin
 
       if AWS.Status.Protocol (Request) = AWS.Status.H2C then
          S.Insert (1, Create_Stream (1));
+         S (1).Set_Upgrade_Request;
          Last_SID := 1;
+
+         --  The request status is moved to the stream, the request status
+         --  must not be kept as it shares the request body with the stream
+         --  status which frees it.
 
          S (1).Status.all := Request;
 
          declare
-            M : HTTP2.Message.Object := Handle_Message (S (1));
+            Empty : AWS.Status.Data;
          begin
-            H2C_Answer := M.To_Frames (Ctx, S (1));
+            Request := Empty;
+            AWS.Status.Set.Socket (Request, Sock);
          end;
+
+         --  The answer is sent as any other answer, following the
+         --  flow-control.
+
+         Deferred_Messages.Append (Handle_Message (S (1)));
       end if;
 
       For_Every_Frame : loop
@@ -1555,10 +1564,6 @@ begin
             end if;
          end;
 
-         if not H2C_Answer.Is_Empty then
-            Answers.Append (H2C_Answer);
-            H2C_Answer.Clear;
-         end if;
       end loop For_Every_Frame;
    end;
 

@@ -45,6 +45,8 @@ with AWS.Dispatchers;
 with AWS.Headers.Values;
 with AWS.Hotplug;
 with AWS.HTTP2;
+with AWS.HTTP2.Connection;
+with AWS.HTTP2.Frame.Settings;
 with AWS.Log;
 with AWS.MIME;
 with AWS.Net;
@@ -178,6 +180,10 @@ package body AWS.Server.HTTP_Utils is
 
       procedure Create_Session;
       --  Create a session if needed
+
+      function Is_Valid_H2C_Upgrade return Boolean;
+      --  Returns True if the request upgrade to HTTP/2 (h2c) can be done
+      --  (RFC 7540 3.2 and 3.2.1).
 
       function Status_Page (URI : String) return Response.Data;
       --  Handle status page
@@ -359,6 +365,69 @@ package body AWS.Server.HTTP_Utils is
          end if;
       end Create_Session;
 
+      --------------------------
+      -- Is_Valid_H2C_Upgrade --
+      --------------------------
+
+      function Is_Valid_H2C_Upgrade return Boolean is
+         use Headers.Values;
+
+         H          : constant Headers.List := Status.Header (C_Stat);
+         Connection : constant String :=
+                        H.Get_Values (Messages.Connection_Token);
+
+         function Valid_Settings return Boolean;
+         --  Returns True if the HTTP2-Settings value is the base64url
+         --  encoded payload of a valid SETTINGS frame.
+
+         --------------------
+         -- Valid_Settings --
+         --------------------
+
+         function Valid_Settings return Boolean is
+            Value : constant String := H.Get (Messages.HTTP2_Settings);
+         begin
+            if Value = "" then
+               return False;
+            end if;
+
+            declare
+               Payload  : constant Stream_Element_Array :=
+                            Translator.Base64_Decode (Value);
+               Frame    : constant HTTP2.Frame.Settings.Object :=
+                            HTTP2.Frame.Settings.Create (Payload);
+               Settings : HTTP2.Connection.Object;
+               Error    : HTTP2.Error_Codes;
+            begin
+               return Payload'Length mod 6 = 0
+                 and then Frame.Is_Valid (Settings, Error);
+            end;
+
+         exception
+            when others =>
+               --  Not a valid base64url value
+               return False;
+         end Valid_Settings;
+
+      begin
+         --  The upgrade to HTTP/2 over cleartext TCP requires the
+         --  "Upgrade" and "HTTP2-Settings" connection options and exactly
+         --  one HTTP2-Settings header (RFC 7540 3.2 and 3.2.1). The body of
+         --  the request must have been read as the connection is then
+         --  used for HTTP/2.
+
+         return CNF.HTTP2_Activated (HTTP_Server.Config)
+           and then not CNF.Security (HTTP_Server.Properties)
+           and then Unnamed_Value_Exists
+                      (Connection, "upgrade", Case_Sensitive => False)
+           and then Unnamed_Value_Exists
+                      (Connection, "http2-settings", Case_Sensitive => False)
+           and then H.Count (Messages.HTTP2_Settings) = 1
+           and then Valid_Settings
+           and then (Status.Content_Length (C_Stat) = 0
+                     or else Status.Is_Body_Uploaded (C_Stat));
+      end Is_Valid_H2C_Upgrade;
+
       -----------------
       -- Status_Page --
       -----------------
@@ -482,6 +551,24 @@ package body AWS.Server.HTTP_Utils is
       Answer : Response.Data;
 
    begin
+      --  An upgrade to HTTP/2 (h2c). The request is answered with HTTP/2 on
+      --  stream 1 after the 101 answer (RFC 7540 3.2), the callback must
+      --  not be called here. If the upgrade cannot be done the request is
+      --  answered with HTTP/1.1.
+
+      if Status.Protocol (C_Stat) = Status.Upgrade_To_H2C then
+         if Is_Valid_H2C_Upgrade then
+            Answer := Response.Acknowledge (Messages.S101);
+            Response.Set.Add_Header
+              (Answer, Messages.Connection_Token, Messages.Upgrade_Token);
+            Response.Set.Add_Header
+              (Answer, Messages.Upgrade_Token, Messages.H2C_Token);
+            return Answer;
+         else
+            Status.Set.Protocol (C_Stat, Status.HTTP_1);
+         end if;
+      end if;
+
       --  Check if the status page, status page logo or status page images
       --  are requested. These are AWS internal data that should not be
       --  handled by AWS users.
@@ -547,19 +634,6 @@ package body AWS.Server.HTTP_Utils is
                end if;
 
                Answer := Call_For_Dispatcher (HTTP_Server, C_Stat);
-            end if;
-
-            --  Switching protocol if needed and server has HTTP/2
-            --  activated.
-
-            if Status.Protocol (C_Stat) = Status.Upgrade_To_H2C
-              and then AWS.Config.HTTP2_Activated (HTTP_Server.Config)
-            then
-               Response.Set.Status_Code (Answer, Messages.S101);
-               Response.Set.Add_Header
-                 (Answer, Messages.Connection_Token, Messages.Upgrade_Token);
-               Response.Set.Add_Header
-                 (Answer, Messages.Upgrade_Token, Messages.H2C_Token);
             end if;
 
             --  Then check the If-Match/If-None-Match preconditions with the
@@ -2294,6 +2368,7 @@ package body AWS.Server.HTTP_Utils is
       ------------------------
 
       procedure Set_General_Header (Status_Code : Messages.Status_Code) is
+         use type Messages.Status_Code;
       begin
          --  The status line
 
@@ -2348,7 +2423,13 @@ package body AWS.Server.HTTP_Utils is
                         & "; path=/; Version=1");
          end if;
 
-         if Will_Close then
+         if Status_Code = Messages.S101 then
+            --  Switching protocols, the Connection header is set by the
+            --  answer with the Upgrade option.
+
+            null;
+
+         elsif Will_Close then
             --  We have decided to close connection after answering the client
             Headers.Add
               (H_List, Messages.Connection_Token, Value => "close");
