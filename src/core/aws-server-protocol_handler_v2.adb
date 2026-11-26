@@ -814,6 +814,33 @@ is
          raise Malformed_Request with "headers validity check fails";
       end if;
 
+      --  The authority of the target URI is given by the :authority pseudo
+      --  header, the Host header is usually not present. It is provided as
+      --  the Host header if not present, otherwise both must be the same
+      --  (RFC 7540 8.1.2.3 and RFC 9113 8.3.1).
+
+      declare
+         use Ada.Characters.Handling;
+
+         Authority : constant String := Headers.Get (":authority");
+      begin
+         if Authority /= "" then
+            if not Headers.Exist (Messages.Host_Token) then
+               declare
+                  With_Host : AWS.Headers.List := Headers;
+               begin
+                  With_Host.Add (To_Lower (Messages.Host_Token), Authority);
+                  AWS.Status.Set.Headers (Status, With_Host);
+               end;
+
+            elsif To_Lower (Headers.Get (Messages.Host_Token))
+              /= To_Lower (Authority)
+            then
+               raise Malformed_Request with "Host and :authority differ";
+            end if;
+         end if;
+      end;
+
       AWS.Status.Set.Update_Data_From_Header (Status);
 
       --  And set the request information
