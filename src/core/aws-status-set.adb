@@ -29,7 +29,7 @@
 
 with Ada.Characters.Handling;
 with Ada.Strings.Fixed;
-with Ada.Strings.Maps;
+with Ada.Strings.Maps.Constants;
 with Ada.Unchecked_Deallocation;
 
 with GNAT.SHA256;
@@ -557,6 +557,46 @@ package body AWS.Status.Set is
          --  Read a chunk of data of the given Size, the corresponding data is
          --  added into the Binary_Data.
 
+         function Chunk_Size (Line : String) return Stream_Element_Offset;
+         --  Returns the chunk size from a chunk size line, the chunk
+         --  extensions are ignored (RFC 9112 7.1 and 7.1.1). Raises
+         --  Message_Framing_Error if the chunk size is not valid.
+
+         ----------------
+         -- Chunk_Size --
+         ----------------
+
+         function Chunk_Size (Line : String) return Stream_Element_Offset is
+            use Ada.Strings.Fixed;
+            use Ada.Strings.Maps;
+
+            Max  : constant := 15;
+            --  Maximum number of hexadecimal digits, any such value fits
+            --  into Stream_Element_Offset.
+
+            Ext  : constant Natural := Index (Line, ";");
+            Size : constant String :=
+                     Trim
+                       (Line
+                          (Line'First
+                           .. (if Ext = 0 then Line'Last else Ext - 1)),
+                        Left  => Null_Set,
+                        Right => To_Set (' ' & ASCII.HT));
+         begin
+            --  chunk-size = 1*HEXDIG, it can be followed by white spaces
+            --  before the chunk extensions.
+
+            if Size'Length = 0
+              or else Size'Length > Max
+              or else not (for all C of Size =>
+                             Is_In (C, Constants.Hexadecimal_Digit_Set))
+            then
+               raise Message_Framing_Error with "invalid chunk size: " & Line;
+            end if;
+
+            return Stream_Element_Offset'Value ("16#" & Size & '#');
+         end Chunk_Size;
+
          ----------------
          -- Read_Chunk --
          ----------------
@@ -598,19 +638,42 @@ package body AWS.Status.Set is
             Read_Chunks : loop
                declare
                   C_Size : constant Stream_Element_Offset :=
-                             Stream_Element_Offset'Value
-                               ("16#" & Net.Buffered.Get_Line (Socket) & '#');
+                             Chunk_Size (Net.Buffered.Get_Line (Socket));
                   CRLF   : Stream_Element_Array (1 .. 2);
                begin
                   if C_Size = 0 then
-                     --  We reached the end of the chunked message, read
-                     --  terminating CRLF.
-                     Net.Buffered.Read (Socket, CRLF);
-                     exit Read_Chunks;
+                     --  We reached the last chunk, read the trailer section
+                     --  until the empty line ending the message (RFC 9112
+                     --  7.1.2). The trailer fields are discarded, they are
+                     --  accounted for the upload size limit.
+
+                     loop
+                        declare
+                           Line : constant String :=
+                                    Net.Buffered.Get_Line (Socket);
+                        begin
+                           exit Read_Chunks when Line = "";
+
+                           Bytes_Remaining := @ - (Line'Length + 2);
+                           Check_Size;
+                        end;
+                     end loop;
                   end if;
 
                   Read_Chunk (Size => C_Size);
+
+                  --  The chunk data must be followed by CRLF, otherwise the
+                  --  chunk size does not correspond to the data (RFC 9112
+                  --  7.1).
+
                   Net.Buffered.Read (Socket, CRLF);
+
+                  if CRLF /= [Character'Pos (ASCII.CR),
+                              Character'Pos (ASCII.LF)]
+                  then
+                     raise Message_Framing_Error
+                       with "chunk data not followed by CRLF";
+                  end if;
                end;
             end loop Read_Chunks;
 

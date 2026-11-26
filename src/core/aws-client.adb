@@ -855,11 +855,43 @@ package body AWS.Client is
          Sock : Net.Socket_Type'Class renames Connection.Socket.all;
 
          procedure Skip_Line;
-         --  Skip a line in the sock stream
+         --  Skip the line ending the chunk data, it must be empty (RFC 9112
+         --  7.1).
+
+         procedure Skip_Trailers;
+         --  Skip the trailer section after the last chunk, up to the empty
+         --  line ending the message (RFC 9112 7.1.2).
+
+         function Chunk_Size (Line : String) return Natural;
+         --  Returns the size from a chunk size line, the chunk extensions are
+         --  ignored (RFC 9112 7.1 and 7.1.1).
 
          procedure Read_Limited;
          --  Read Connection.Length characters if it can be contained in Data
          --  buffer otherwise just fill the remaining space in Data.
+
+         ----------------
+         -- Chunk_Size --
+         ----------------
+
+         function Chunk_Size (Line : String) return Natural is
+            Ext  : constant Natural := Strings.Fixed.Index (Line, ";");
+            Size : constant String :=
+                     Strings.Fixed.Trim
+                       (Line
+                          (Line'First
+                           .. (if Ext = 0 then Line'Last else Ext - 1)),
+                        Strings.Both);
+         begin
+            if Size'Length = 0
+              or else Size'Length > 7
+              or else Size not in Utils.Hex_String
+            then
+               raise Protocol_Error with "invalid chunk size: " & Line;
+            end if;
+
+            return Utils.Hex_Value (Size);
+         end Chunk_Size;
 
          ------------------
          -- Read_Limited --
@@ -882,11 +914,22 @@ package body AWS.Client is
          ---------------
 
          procedure Skip_Line is
-            D : constant String := Net.Buffered.Get_Line (Sock)
-                  with Warnings => Off;
          begin
-            null;
+            if Net.Buffered.Get_Line (Sock) /= "" then
+               raise Protocol_Error with "chunk data not followed by CRLF";
+            end if;
          end Skip_Line;
+
+         -------------------
+         -- Skip_Trailers --
+         -------------------
+
+         procedure Skip_Trailers is
+         begin
+            while Net.Buffered.Get_Line (Sock) /= "" loop
+               null;
+            end loop;
+         end Skip_Trailers;
 
       begin
          case Connection.Transfer is
@@ -916,12 +959,10 @@ package body AWS.Client is
                if Connection.Length = 0 then
                   Connection.Length :=
                     Response.Content_Length_Type
-                      (Utils.Hex_Value
-                        (Strings.Fixed.Trim
-                          (Net.Buffered.Get_Line (Sock), Strings.Both)));
+                      (Chunk_Size (Net.Buffered.Get_Line (Sock)));
 
                   if Connection.Length = 0 then
-                     Skip_Line;
+                     Skip_Trailers;
                      Connection.Transfer := End_Response;
 
                      Last := Data'First - 1;
