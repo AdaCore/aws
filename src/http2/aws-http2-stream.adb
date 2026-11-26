@@ -590,6 +590,9 @@ package body AWS.HTTP2.Stream is
                package WU renames AWS.HTTP2.Frame.Window_Update;
                PL : constant Natural :=
                       HTTP2.Frame.Data.Object (Frame).Payload_Length;
+               --  Length of the data, without the padding
+               FL : constant Natural := Natural (Frame.Length);
+               --  Length of the whole frame payload, with the padding
             begin
                Self.Bytes_Received := @ + Content_Length_Type (PL);
 
@@ -618,8 +621,13 @@ package body AWS.HTTP2.Stream is
                   Self.D_Frames.Append (Frame);
                end if;
 
-               Self.Flow_Receive_Window := @ - PL;
-               Ctx.Settings.Update_Flow_Receive_Window (-PL);
+               --  The entire DATA frame payload, including the padding, is
+               --  accounted for the flow-control (RFC 7540 6.1). This
+               --  ensures that the WINDOW_UPDATE frames below are sent when
+               --  the peer windows are getting exhausted.
+
+               Self.Flow_Receive_Window := @ - FL;
+               Ctx.Settings.Update_Flow_Receive_Window (-FL);
 
                if Self.Flow_Receive_Window
                  < Positive (Ctx.Settings.Max_Frame_Size)
