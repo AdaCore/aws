@@ -30,7 +30,7 @@
 with Ada.Calendar;
 with Ada.Characters.Handling;
 with Ada.Containers;
-with Ada.Strings.Fixed;
+with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Ada.Unchecked_Deallocation;
 
@@ -43,11 +43,17 @@ with AWS.HTTP2.Frame.Headers;
 with AWS.HTTP2.Stream;
 with AWS.MIME;
 with AWS.Resources.Streams.Memory;
+with AWS.Resources.Streams.Ranges;
 with AWS.Response.Set;
 with AWS.Server.HTTP_Utils;
 with AWS.Translator;
 
 package body AWS.HTTP2.Message is
+
+   use Ada.Strings.Unbounded;
+
+   procedure Unchecked_Free is new Ada.Unchecked_Deallocation
+     (Resources.Streams.Stream_Type'Class, Resources.Streams.Stream_Access);
 
    function To_Lower
      (Name : String) return String renames Ada.Characters.Handling.To_Lower;
@@ -106,7 +112,6 @@ package body AWS.HTTP2.Message is
       O.Mode      := Response.Stream;
       O.Stream_Id := Stream_Id;
       O.Headers   := Headers;
-      O.Ranges    := Null_Unbounded_String;
 
       O.Headers.Case_Sensitive (False);
 
@@ -132,11 +137,86 @@ package body AWS.HTTP2.Message is
       --  found or not changed.
 
       Remove_CL : Boolean := False;
-      --  To remove Content-Length header in case of multiply ranges responce
+      --  To remove the Content-Length header of the answer when the content
+      --  is some ranges of the resource.
+
+      Range_CT  : Unbounded_String;
+      --  The content type of a multipart/byteranges answer
 
       Status_Code : Messages.Status_Code := Response.Status_Code (Answer);
 
       procedure Set_Body;
+
+      procedure Apply_Ranges (Last_Modified : String);
+      --  Evaluate the Range header (RFC 9110 14.2) and change the body to
+      --  the requested ranges, a single range or a multipart/byteranges body
+      --  (RFC 9110 14.6). Last_Modified is used to evaluate If-Range.
+
+      ------------------
+      -- Apply_Ranges --
+      ------------------
+
+      procedure Apply_Ranges (Last_Modified : String) is
+         use all type Server.HTTP_Utils.Range_Kind;
+
+         R : constant Server.HTTP_Utils.Range_Request :=
+               Server.HTTP_Utils.Get_Range_Request
+                 (Request, Answer, Status_Code, Size, Last_Modified);
+      begin
+         case R.Kind is
+            when No_Range =>
+               null;
+
+            when Satisfiable =>
+               declare
+                  File         : Resources.File_Type;
+                  Range_Stream : constant Resources.Streams.Stream_Access :=
+                                   new Resources.Streams.Ranges.Stream_Type;
+               begin
+                  Resources.Streams.Create (File, O.M_Body);
+                  Resources.Streams.Ranges.Stream_Type (Range_Stream.all).Open
+                    (File, Size, R.Ranges, Response.Content_Type (Answer),
+                     Close_Source => True);
+                  O.M_Body := Range_Stream;
+               end;
+
+               Status_Code := Messages.S206;
+               Remove_CL := True;
+
+               O.Headers.Add (Messages.Accept_Ranges_Token, "bytes");
+
+               if R.Count = 1 then
+                  O.Headers.Add
+                    (Messages.Content_Range_Token,
+                     "bytes " & Utils.Image (R.Ranges (1).First)
+                     & "-" & Utils.Image (R.Ranges (1).Last)
+                     & "/" & Utils.Image (Size));
+               else
+                  Range_CT := To_Unbounded_String
+                    (MIME.Multipart_Byteranges & "; boundary="
+                     & Resources.Streams.Ranges.Boundary);
+               end if;
+
+               O.Headers.Update
+                 (Messages.Content_Length_Token,
+                  Utils.Image (O.M_Body.Size));
+
+            when Not_Satisfiable =>
+               --  None of the ranges can be sent, the length of the content
+               --  is sent instead (RFC 9110 15.5.17).
+
+               Status_Code := Messages.S416;
+               Remove_CL := True;
+
+               O.M_Body.Close;
+               Unchecked_Free (O.M_Body);
+
+               O.Headers.Add
+                 (Messages.Content_Range_Token,
+                  "bytes */" & Utils.Image (Size));
+               O.Headers.Update (Messages.Content_Length_Token, "0");
+         end case;
+      end Apply_Ranges;
 
       --------------
       -- Set_Body --
@@ -158,7 +238,6 @@ package body AWS.HTTP2.Message is
       O.Mode      := (if Status.Method (Request) = Status.HEAD
                       then Response.Header
                       else Response.Mode (Answer));
-      O.Ranges    := Null_Unbounded_String;
 
       O.Headers.Case_Sensitive (False);
       O.Headers.Names_Lowercased (True);
@@ -178,12 +257,14 @@ package body AWS.HTTP2.Message is
                   O.Headers.Update
                     (Messages.Content_Length_Token, Utils.Image (Size));
                end if;
+
+               Apply_Ranges
+                 (Response.Header (Answer, Messages.Last_Modified_Token));
             end if;
 
          when Response.File | Response.File_Once | Response.Stream =>
 
             declare
-               use Ada.Strings;
                use all type Server.HTTP_Utils.Resource_Status;
                use type Ada.Calendar.Time;
 
@@ -198,22 +279,12 @@ package body AWS.HTTP2.Message is
                              Messages.With_Body (Status_Code)
                                and then Status.Method (Request)
                                /= Status.HEAD;
-
-               Ranges    : constant String :=
-                             AWS.Headers.Get_Values
-                               (Status.Header (Request),
-                                Messages.Range_Token);
-               --  The ranges for partial sending if defined
-               N_Range   : constant Positive :=
-                             1 + Fixed.Count (Ranges, ",");
             begin
                --  Status code header
 
                case F_Status is
                   when Changed    =>
-                     if Ranges /= "" and then With_Body then
-                        Status_Code := Messages.S200;
-                     end if;
+                     null;
 
                   when Up_To_Date =>
                      Status_Code := Messages.S304;
@@ -237,72 +308,20 @@ package body AWS.HTTP2.Message is
 
                if With_Body then
                   Set_Body;
-               end if;
 
-               --  Check if ranges properly defined, if so add necessary
-               --  headers.
+                  if Size /= Resources.Undefined_Length then
+                     O.Headers.Update
+                       (Messages.Content_Length_Token, Utils.Image (Size));
+                  end if;
 
-               if Ranges /= ""
-                 and then O.M_Body.Size /= Resources.Undefined_Length
-               then
-                  declare
-                     Boundary : constant String := "aws_range_separator";
-                     N_Minus  : constant Natural := Fixed.Count (Ranges, "-");
-                     Equal    : constant Natural := Fixed.Index (Ranges, "=");
-                     First    : Stream_Element_Offset;
-                     Last     : Stream_Element_Offset;
-                     R_Length : Stream_Element_Offset;
-                  begin
-                     if N_Range = N_Minus
-                       and then Equal /= 0
-                       and then Ranges (Ranges'First .. Equal - 1) = "bytes"
-                     then
-                        O.Ranges := To_Unbounded_String (Ranges);
-
-                        O.Headers.Add (Messages.Accept_Ranges_Token, "bytes");
-
-                        --  Ignore the Content-Length from Answer part
-
-                        Remove_CL := True;
-
-                        if N_Range = 1 then
-                           O.Headers.Add
-                             (Messages.Content_Type_Token,
-                              Response.Content_Type (Answer));
-
-                           Server.HTTP_Utils.Parse_Content_Range
-                             (Ranges (Equal + 1 .. Ranges'Last),
-                              Size, First, Last);
-
-                           R_Length := Last - First + 1;
-
-                           --  Add also the Content-Range & Content-Length
-                           --  header when there is a single range. For
-                           --  multiple range it is not needed as those will
-                           --  be set into the body multipart sections.
-
-                           O.Headers.Add
-                             (Messages.Content_Range_Token,
-                              "bytes "
-                              & Utils.Image (First) & "-" & Utils.Image (Last)
-                              & "/" & Utils.Image (Size));
-
-                           O.Headers.Update
-                             (Messages.Content_Length_Token,
-                              Utils.Image (R_Length));
-
-                        else
-                           O.Headers.Add
-                             (Messages.Content_Type_Token,
-                              MIME.Multipart_Byteranges
-                              & "; boundary=" & Boundary);
-                        end if;
-                     end if;
-                  end;
-
-               elsif Size /= Resources.Undefined_Length then
-                  O.Headers.Update
-                    (Messages.Content_Length_Token, Utils.Image (Size));
+                  Apply_Ranges
+                    (if Response.Has_Header
+                          (Answer, Messages.Last_Modified_Token)
+                     then Response.Header
+                            (Answer, Messages.Last_Modified_Token)
+                     elsif File_Time /= Utils.AWS_Epoch
+                     then Messages.To_HTTP_Date (File_Time)
+                     else "");
                end if;
             end;
 
@@ -321,6 +340,7 @@ package body AWS.HTTP2.Message is
          Item : AWS.Containers.Tables.Element;
          CE   : constant String := To_Lower (Messages.Content_Encoding_Token);
          CL   : constant String := To_Lower (Messages.Content_Length_Token);
+         CT   : constant String := To_Lower (Messages.Content_Type_Token);
       begin
          for J in 1 .. List.Count loop
             Item := List.Get (J);
@@ -334,6 +354,8 @@ package body AWS.HTTP2.Message is
 
                if (not Remove_CE or else Name /= CE)
                  and then (not Remove_CL or else Name /= CL)
+                 and then (Range_CT = Null_Unbounded_String
+                           or else Name /= CT)
                  and then Name /= Messages.Status_Token
                then
                   if Name in CL | CE then
@@ -350,6 +372,12 @@ package body AWS.HTTP2.Message is
          end loop;
       end;
 
+      --  The content type of a multipart/byteranges body
+
+      if Range_CT /= Null_Unbounded_String then
+         O.Headers.Add (Messages.Content_Type_Token, To_String (Range_CT));
+      end if;
+
       --  Set status-code
 
       Response.Set.Status_Code (Answer, Status_Code);
@@ -364,8 +392,6 @@ package body AWS.HTTP2.Message is
 
    overriding procedure Finalize (O : in out Object) is
       use type Utils.Counter_Access;
-      procedure Unchecked_Free is new Ada.Unchecked_Deallocation
-        (Resources.Streams.Stream_Type'Class, Resources.Streams.Stream_Access);
       C : Utils.Counter_Access := O.Ref;
    begin
       if C /= null then
@@ -471,12 +497,6 @@ package body AWS.HTTP2.Message is
          procedure Send_File is new Server.HTTP_Utils.Send_File_G
            (Create_Data_Frame);
 
-         procedure Send_Ranges is new Server.HTTP_Utils.Send_File_Ranges_G
-           (Create_Data_Frame, Send_File, True);
-
-         Length : Resources.Content_Length_Type;
-         Dummy  : Response.Data;
-
          function Chunk_Size return Stream_Element_Count is
            (Stream_Element_Count
               (Positive'Min
@@ -486,20 +506,11 @@ package body AWS.HTTP2.Message is
       begin
          Resources.Streams.Create (File, Self.M_Body);
 
-         if Self.Ranges /= Null_Unbounded_String then
-            Length := Resources.Size (File);
-
-            Send_Ranges
-              (Ctx.HTTP, Ctx.Line, File,
-               To_String (Self.Ranges), Chunk_Size, Length, Dummy);
-
-         else
-            Send_File
-              (Ctx.HTTP, Ctx.Line, File,
-               Start      => Stream_Element_Offset (Self.Sent) + 1,
-               Chunk_Size => Chunk_Size,
-               Length     => Resources.Content_Length_Type (Self.Sent));
-         end if;
+         Send_File
+           (Ctx.HTTP, Ctx.Line, File,
+            Start      => Stream_Element_Offset (Self.Sent) + 1,
+            Chunk_Size => Chunk_Size,
+            Length     => Resources.Content_Length_Type (Self.Sent));
       end From_Stream;
 
       --------------------
@@ -563,7 +574,6 @@ package body AWS.HTTP2.Message is
    begin
       if not Self.H_Sent then
          if not Self.Headers.Exist (Messages.Content_Length_Token)
-           and then Self.Ranges = Null_Unbounded_String
            and then Self.M_Body /= null
          then
             declare
@@ -600,8 +610,7 @@ package body AWS.HTTP2.Message is
                --  sent if empty as this does not need any window (RFC 7540
                --  6.9 and 6.9.1).
 
-               Empty := Self.Ranges = Null_Unbounded_String
-                 and then Self.M_Body.End_Of_File;
+               Empty := Self.M_Body.End_Of_File;
             end if;
 
             --  The stream must still be ended: the END_STREAM flag is set on

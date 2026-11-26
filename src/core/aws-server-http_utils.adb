@@ -45,7 +45,6 @@ with AWS.Headers.Values;
 with AWS.Hotplug;
 with AWS.HTTP2;
 with AWS.Log;
-with AWS.Messages;
 with AWS.MIME;
 with AWS.Net;
 with AWS.Net.Buffered;
@@ -1348,6 +1347,209 @@ package body AWS.Server.HTTP_Utils is
       Status.Set.Uploaded (C_Stat);
    end Get_Message_Data;
 
+   -----------------------
+   -- Get_Range_Request --
+   -----------------------
+
+   function Get_Range_Request
+     (C_Stat        : AWS.Status.Data;
+      Answer        : Response.Data;
+      Status_Code   : Messages.Status_Code;
+      Length        : Resources.Content_Length_Type;
+      Last_Modified : String) return Range_Request
+   is
+      use Ada.Strings.Fixed;
+      use Ada.Strings.Maps;
+      use type AWS.Status.Request_Method;
+      use type Messages.Status_Code;
+
+      package R renames Resources.Streams.Ranges;
+
+      Max_Ranges : constant := 100;
+      --  Maximum number of ranges, a larger number of ranges is ignored as
+      --  it is an indication of a denial-of-service attack (RFC 9110 17.15).
+
+      Max_Digits : constant := 18;
+      --  Maximum number of digits of a position, any such value fits into
+      --  Stream_Element_Offset.
+
+      OWS        : constant Character_Set := To_Set (' ' & ASCII.HT);
+
+      List       : constant Headers.List := Status.Header (C_Stat);
+      Value      : constant String := List.Get (Messages.Range_Token);
+      If_Range   : constant String := List.Get (Messages.If_Range_Token);
+
+      Ignored    : constant Range_Request :=
+                     (Kind => No_Range, Count => 0, Ranges => []);
+      --  The Range header is ignored
+
+      function If_Range_Condition return Boolean;
+      --  Returns the value of the If-Range condition (RFC 9110 13.1.5)
+
+      function Position (Item : String) return Stream_Element_Offset;
+      --  Returns the position in Item, -1 if not a valid position
+
+      ------------------------
+      -- If_Range_Condition --
+      ------------------------
+
+      function If_Range_Condition return Boolean is
+      begin
+         if If_Range'Length > 0
+           and then (If_Range (If_Range'First) = '"'
+                     or else Head (If_Range, 2) = "W/")
+         then
+            --  An entity-tag, it must match the ETag of the answer using
+            --  the strong comparison, a weak entity-tag never matches.
+
+            declare
+               ETag : constant String :=
+                        Response.Header (Answer, Messages.ETag_Token);
+            begin
+               return ETag /= ""
+                 and then If_Range (If_Range'First) = '"'
+                 and then ETag (ETag'First) = '"'
+                 and then ETag = If_Range;
+            end;
+
+         else
+            --  An HTTP-date, it must match the Last-Modified of the answer
+
+            return Last_Modified /= "" and then If_Range = Last_Modified;
+         end if;
+      end If_Range_Condition;
+
+      --------------
+      -- Position --
+      --------------
+
+      function Position (Item : String) return Stream_Element_Offset is
+      begin
+         if Utils.Is_Number (Item) and then Item'Length <= Max_Digits then
+            return Stream_Element_Offset'Value (Item);
+         else
+            return -1;
+         end if;
+      end Position;
+
+      Ranges : R.Byte_Range_Array (1 .. Max_Ranges);
+      Count  : Natural := 0;
+      --  The satisfiable ranges
+      Specs  : Natural := 0;
+      --  The number of range specs
+      Equal  : constant Natural := Index (Value, "=");
+      First  : Positive;
+      Sep    : Natural;
+
+   begin
+      --  The Range header is only evaluated for a GET request whose answer
+      --  would be a 200 status without it (RFC 9110 14.2). It is ignored for
+      --  a content without length or empty.
+
+      if Value = ""
+        or else AWS.Status.Method (C_Stat) /= AWS.Status.GET
+        or else Status_Code /= Messages.S200
+        or else Length = Resources.Undefined_Length
+        or else Length = 0
+        or else (If_Range /= "" and then not If_Range_Condition)
+      then
+         return Ignored;
+      end if;
+
+      --  Only the bytes range unit is supported, the others are ignored
+      --  (RFC 9110 14.2).
+
+      if Equal = 0
+        or else Characters.Handling.To_Lower
+                  (Trim (Value (Value'First .. Equal - 1), OWS, OWS))
+                /= "bytes"
+      then
+         return Ignored;
+      end if;
+
+      --  Parse the range set (RFC 9110 14.1.1 and 14.1.2), an invalid range
+      --  spec makes the whole header invalid and ignored.
+
+      First := Equal + 1;
+
+      loop
+         Sep := Index (Value (First .. Value'Last), ",");
+
+         declare
+            Spec : constant String :=
+                     Trim
+                       (Value
+                          (First .. (if Sep = 0 then Value'Last else Sep - 1)),
+                        OWS, OWS);
+            Dash : constant Natural := Index (Spec, "-");
+         begin
+            --  The empty list elements are ignored (RFC 9110 5.6.1)
+
+            if Spec /= "" then
+               Specs := Specs + 1;
+
+               if Dash = 0 or else Specs > Max_Ranges then
+                  return Ignored;
+               end if;
+
+               declare
+                  F : constant String := Spec (Spec'First .. Dash - 1);
+                  L : constant String := Spec (Dash + 1 .. Spec'Last);
+                  P : constant Stream_Element_Offset := Position (F);
+                  Q : constant Stream_Element_Offset := Position (L);
+               begin
+                  if F = "" then
+                     --  A suffix range, the last bytes. If longer than the
+                     --  content, the entire content is used.
+
+                     if Q < 0 then
+                        return Ignored;
+
+                     elsif Q > 0 then
+                        Count := Count + 1;
+                        Ranges (Count) :=
+                          (First => Stream_Element_Offset'Max (0, Length - Q),
+                           Last  => Length - 1);
+                     end if;
+
+                  elsif P < 0 or else (L /= "" and then (Q < 0 or else Q < P))
+                  then
+                     return Ignored;
+
+                  elsif P < Length then
+                     --  The last position is limited to the content
+
+                     Count := Count + 1;
+                     Ranges (Count) :=
+                       (First => P,
+                        Last  => (if L = ""
+                                  then Length - 1
+                                  else Stream_Element_Offset'Min
+                                         (Q, Length - 1)));
+                  end if;
+               end;
+            end if;
+         end;
+
+         exit when Sep = 0;
+
+         First := Sep + 1;
+      end loop;
+
+      if Specs = 0 then
+         return Ignored;
+
+      elsif Count = 0 then
+         --  None of the ranges is satisfiable (RFC 9110 14.1.1)
+
+         return (Kind => Not_Satisfiable, Count => 0, Ranges => []);
+
+      else
+         return (Kind => Satisfiable, Count => Count,
+                 Ranges => Ranges (1 .. Count));
+      end if;
+   end Get_Range_Request;
+
    ----------------------
    -- Get_Request_Line --
    ----------------------
@@ -1515,43 +1717,6 @@ package body AWS.Server.HTTP_Utils is
       end if;
    end Log_Commit;
 
-   -------------------------
-   -- Parse_Content_Range --
-   -------------------------
-
-   procedure Parse_Content_Range
-     (H_Value : String;
-      Length  : Stream_Element_Offset;
-      First   : out Stream_Element_Offset;
-      Last    : out Stream_Element_Offset)
-   is
-      I_Minus : constant Positive := Fixed.Index (H_Value, "-");
-   begin
-      --  Computer First / Last and the range length
-
-      if I_Minus = H_Value'Last then
-         Last := Length - 1;
-
-      else
-         Last := Stream_Element_Offset'Value
-                   (H_Value (I_Minus + 1 .. H_Value'Last));
-
-         if Last >= Length then
-            Last := Length - 1;
-         end if;
-      end if;
-
-      if H_Value'First = I_Minus then
-         --  In this case we want to get the last N bytes from the file
-         First := Length - Last;
-         Last := Length - 1;
-
-      else
-         First := Stream_Element_Offset'Value
-                    (H_Value (H_Value'First .. I_Minus - 1));
-      end if;
-   end Parse_Content_Range;
-
    ------------------------
    -- Parse_Request_Line --
    ------------------------
@@ -1635,9 +1800,12 @@ package body AWS.Server.HTTP_Utils is
       Socket_Taken : in out Boolean;
       Will_Close   : in out Boolean)
    is
-      Status_Code : Messages.Status_Code := Response.Status_Code (Answer);
-      Length      : Resources.Content_Length_Type := 0;
-      H_List      : Headers.List;
+      Status_Code   : Messages.Status_Code := Response.Status_Code (Answer);
+      Length        : Resources.Content_Length_Type := 0;
+      H_List        : Headers.List;
+      Accept_Ranges : Boolean := False;
+      Content_Range : Unbounded_String;
+      --  The headers of a 206 or 416 answer to a Range request
 
       procedure Set_General_Header (Status_Code : Messages.Status_Code);
       --  Send the "Date:", "Server:", "Set-Cookie:" and "Connection:" header
@@ -1662,6 +1830,7 @@ package body AWS.Server.HTTP_Utils is
       ---------------
 
       procedure Send_Data is
+         use type Ada.Calendar.Time;
          use type AWS.Status.Request_Method;
 
          Sock      : constant Net.Socket_Type'Class :=
@@ -1680,6 +1849,8 @@ package body AWS.Server.HTTP_Utils is
                         then Get_Resource_Status (C_Stat, Filename, File_Time)
                         else Changed);
          File      : Resources.File_Type;
+         Ranged    : Boolean := False;
+         --  Set if the content is the ranges stream
       begin
          if File_Mode and then F_Status in Up_To_Date .. Not_Found then
             if F_Status = Up_To_Date then
@@ -1693,13 +1864,6 @@ package body AWS.Server.HTTP_Utils is
             Send_Header_Only;
 
             return;
-
-         elsif Headers.Get_Values
-                 (Status.Header (C_Stat), Messages.Range_Token) /= ""
-           and then With_Body
-         then
-            --  Partial range request, answer accordingly
-            Status_Code := Messages.S206;
          end if;
 
          --  Note. We have to call Create_Resource before send header fields
@@ -1713,6 +1877,89 @@ package body AWS.Server.HTTP_Utils is
          --  Length is the real resource/file size
 
          Length := Resources.Size (File);
+
+         --  The Range header is evaluated once the length of the content is
+         --  known (RFC 9110 14.2).
+
+         declare
+            Last_Modified : constant String :=
+                              (if Response.Has_Header
+                                    (Answer, Messages.Last_Modified_Token)
+                               then Response.Header
+                                      (Answer, Messages.Last_Modified_Token)
+                               elsif File_Mode
+                                 and then File_Time /= Utils.AWS_Epoch
+                               then Messages.To_HTTP_Date (File_Time)
+                               else "");
+            R             : constant Range_Request :=
+                              Get_Range_Request
+                                (C_Stat, Answer, Status_Code, Length,
+                                 Last_Modified);
+         begin
+            case R.Kind is
+               when No_Range =>
+                  null;
+
+               when Satisfiable =>
+                  --  The content is now the requested ranges, a single range
+                  --  or a multipart/byteranges body (RFC 9110 14.6 and
+                  --  15.3.7).
+
+                  Status_Code := Messages.S206;
+                  Accept_Ranges := True;
+
+                  if R.Count = 1 then
+                     Content_Range := To_Unbounded_String
+                       ("bytes " & Utils.Image (R.Ranges (1).First)
+                        & "-" & Utils.Image (R.Ranges (1).Last)
+                        & "/" & Utils.Image (Length));
+                  end if;
+
+                  declare
+                     Stream : constant Resources.Streams.Stream_Access :=
+                                new Resources.Streams.Ranges.Stream_Type;
+                  begin
+                     Resources.Streams.Ranges.Stream_Type (Stream.all).Open
+                       (File, Length, R.Ranges, Response.Content_Type (Answer),
+                        Close_Source => Response.Close_Resource (Answer));
+                     Resources.Streams.Create (File, Stream);
+                     Ranged := True;
+                  end;
+
+                  if R.Count > 1 then
+                     Response.Set.Content_Type
+                       (Answer,
+                        MIME.Multipart_Byteranges & "; boundary="
+                        & Resources.Streams.Ranges.Boundary);
+                  end if;
+
+                  Length := Resources.Size (File);
+
+                  if Response.Has_Header
+                       (Answer, Messages.Content_Length_Token)
+                  then
+                     Response.Set.Update_Header
+                       (Answer, Messages.Content_Length_Token,
+                        Utils.Image (Length));
+                  end if;
+
+               when Not_Satisfiable =>
+                  --  None of the ranges can be sent, the length of the
+                  --  content is sent instead (RFC 9110 15.5.17).
+
+                  Status_Code := Messages.S416;
+                  Content_Range := To_Unbounded_String
+                    ("bytes */" & Utils.Image (Length));
+
+                  if Response.Close_Resource (Answer) then
+                     Resources.Close (File);
+                  end if;
+
+                  Send_Header_Only;
+
+                  return;
+            end case;
+         end;
 
          --  Checking if we have to close connection because of undefined
          --  message length coming from a user's stream. Or because of user
@@ -1767,6 +2014,13 @@ package body AWS.Server.HTTP_Utils is
          if With_Body then
             Send_Resource
               (Answer, File, Length, HTTP_Server.Self, Line_Index, C_Stat);
+
+            --  The source is closed by the ranges stream only if required,
+            --  the ranges stream itself must always be released.
+
+            if Ranged and then not Response.Close_Resource (Answer) then
+               Resources.Close (File);
+            end if;
          else
             --  RFC-2616 4.4
             --  ...
@@ -1949,6 +2203,19 @@ package body AWS.Server.HTTP_Utils is
             Headers.Add
               (H_List, Messages.Connection_Token, Value => "keep-alive");
          end if;
+
+         --  Answer to a Range request
+
+         if Accept_Ranges then
+            Headers.Add (H_List, Messages.Accept_Ranges_Token, "bytes");
+         end if;
+
+         if Content_Range /= Null_Unbounded_String then
+            Headers.Add
+              (H_List,
+               Messages.Content_Range_Token,
+               To_String (Content_Range));
+         end if;
       end Set_General_Header;
 
    begin
@@ -2105,172 +2372,6 @@ package body AWS.Server.HTTP_Utils is
       end loop;
    end Send_File_G;
 
-   ------------------------
-   -- Send_File_Ranges_G --
-   ------------------------
-
-   procedure Send_File_Ranges_G
-     (HTTP_Server : access AWS.Server.HTTP;
-      Line_Index  : Positive;
-      File        : in out Resources.File_Type;
-      Ranges      : String;
-      Chunk_Size  : Stream_Element_Count;
-      Length      : in out Resources.Content_Length_Type;
-      Answer      : in out Response.Data)
-   is
-      Boundary    : constant String := "aws_range_separator";
-      N_Range     : constant Positive := 1 + Fixed.Count (Ranges, ",");
-      N_Minus     : constant Natural  := Fixed.Count (Ranges, "-");
-      --  Number of ranges defined
-      Equal       : constant Natural := Fixed.Index (Ranges, "=");
-      First, Last : Positive;
-      Next_Size   : Stream_Element_Offset := Chunk_Size;
-
-      procedure Send_Range (R : String);
-      --  Send a single range as defined by R
-
-      procedure Send (Str : String; Last_One : Boolean := False) with Inline;
-
-      ----------
-      -- Send --
-      ----------
-
-      procedure Send (Str : String; Last_One : Boolean := False) is
-         Buffer : constant Stream_Element_Array :=
-                    Translator.To_Stream_Element_Array (Str);
-         First : Stream_Element_Offset := Buffer'First;
-         Last  : Stream_Element_Offset;
-      begin
-         loop
-            Last := Stream_Element_Offset'Min
-              (First + Next_Size - 1, Buffer'Last);
-
-            if Last_One and then Last = Buffer'Last then
-               Next_Size := 0;
-            end if;
-
-            Data (Buffer (First .. Last), Next_Size);
-            exit when Last = Buffer'Last;
-            First := Last + 1;
-         end loop;
-      end Send;
-
-      ----------------
-      -- Send_Range --
-      ----------------
-
-      procedure Send_Range (R : String) is
-         R_First  : Stream_Element_Offset;
-         R_Last   : Stream_Element_Offset;
-         R_Length : Stream_Element_Offset;
-      begin
-         if N_Range /= 1 then
-            --  Send the multipart/byteranges
-            Send ("--" & Boundary & CRLF);
-         end if;
-
-         Parse_Content_Range (R, Length, R_First, R_Last);
-
-         R_Length := R_Last - R_First + 1;
-
-         if N_Range /= 1 or else not Is_H2 then
-            --  Only issue the Content-Range & Content-Length header in HTTP/1
-            --  or if there is multiple ranges as this will be part of the
-            --  body.
-            --
-            --  Content-Range: bytes <first>-<last>/<length>
-
-            Send
-              (Messages.Content_Range_Token & ": bytes "
-               & Utils.Image (R_First) & "-"
-               & Utils.Image (R_Last)
-               & "/" & Utils.Image (Length)
-               & CRLF
-               & Messages.Content_Length (R_Length) & CRLF & CRLF);
-         end if;
-
-         Resources.Set_Index (File, R_First + 1);
-
-         declare
-            Buffer : Streams.Stream_Element_Array (1 .. Chunk_Size);
-            Sent   : Stream_Element_Offset := 0;
-            Size   : Stream_Element_Offset := 0;
-            Last   : Stream_Element_Offset;
-         begin
-            loop
-               Size := R_Length - Sent;
-
-               exit when Size = 0;
-
-               if Size > Next_Size then
-                  Size := Next_Size;
-               elsif N_Range = 1 then
-                  Next_Size := 0;
-               end if;
-
-               Resources.Read (File, Buffer (1 .. Size), Last);
-
-               exit when Last < Buffer'First;
-
-               Data (Buffer (1 .. Last), Next_Size);
-
-               Sent := @ + Last;
-
-               HTTP_Server.Slots.Check_Data_Timeout (Line_Index);
-            end loop;
-         end;
-      end Send_Range;
-
-   begin
-      --  In HTTP/2 mode the headers have already been taken care of
-
-      if not Is_H2 then
-         --  Check range definition
-
-         if N_Range /= N_Minus
-           or else Equal = 0
-           or else Ranges (Ranges'First .. Equal - 1) /= "bytes"
-         then
-            --  Range is wrong, let's send the whole file then
-            Send_File (HTTP_Server, Line_Index, File, 1, Chunk_Size, Length);
-            return;
-         end if;
-
-         if N_Range = 1 then
-            Send
-              (Messages.Content_Type (Response.Content_Type (Answer)) & CRLF);
-
-         else
-            --  Then we will send a multipart/byteranges
-
-            Send
-              (Messages.Content_Type
-                 (MIME.Multipart_Byteranges & "; boundary=" & Boundary)
-               & CRLF);
-         end if;
-      end if;
-
-      First := Equal + 1;
-
-      for K in 1 .. N_Range loop
-         if K = N_Range then
-            Last := Ranges'Last;
-         else
-            Last := Fixed.Index (Ranges (First .. Ranges'Last), ",") - 1;
-         end if;
-
-         Send_Range (Ranges (First .. Last));
-         First := Last + 2;
-      end loop;
-
-      --  End the multipart/byteranges message
-
-      if N_Range /= 1 then
-         --  Send the multipart/byteranges
-         Send ("--" & Boundary & "--" & CRLF, Last_One => True);
-      end if;
-   end Send_File_Ranges_G;
-
    -------------------
    -- Send_Resource --
    -------------------
@@ -2294,18 +2395,10 @@ package body AWS.Server.HTTP_Utils is
       --  Size of the buffer used to send the file with the chunked encoding.
       --  This is the maximum size of each chunk.
 
-      Ranges      : constant String :=
-                      Headers.Get_Values
-                        (Status.Header (C_Stat), Messages.Range_Token);
-      --  The ranges for partial sending if defined
-
       Close       : constant Boolean := Response.Close_Resource (Answer);
 
       procedure Send_File;
       --  Send file in one part
-
-      procedure Send_Ranges;
-      --  Send a set of ranges of file content
 
       procedure Send_File_Chunked;
       --  Send file in chunks, used in HTTP/1.1 and when the message length
@@ -2405,29 +2498,8 @@ package body AWS.Server.HTTP_Utils is
          end loop Send_Chunks;
       end Send_File_Chunked;
 
-      -----------------
-      -- Send_Ranges --
-      -----------------
-
-      procedure Send_Ranges is
-         procedure Send_Ranges_Content is
-           new Send_File_Ranges_G (Data_Received, Send_File_Content, False);
-      begin
-         Send_Ranges_Content
-           (HTTP_Server, Line_Index, File, Ranges, 4096, Length, Answer);
-      end Send_Ranges;
-
    begin
-      if Ranges /= "" and then Length /= Resources.Undefined_Length then
-         --  Range: header present, we need to send only the specified bytes
-
-         Net.Buffered.Put_Line
-           (Sock, Messages.Accept_Ranges_Token & ": bytes");
-         --  Only bytes supported
-
-         Send_Ranges;
-
-      elsif Status.HTTP_Version (C_Stat) = HTTP_10
+      if Status.HTTP_Version (C_Stat) = HTTP_10
         or else Length /= Resources.Undefined_Length
       then
          Net.Buffered.Put_Line

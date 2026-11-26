@@ -1,3 +1,4 @@
 >content-type: multipart/byteranges; boundary=aws_range_separator
+>content-length: 271
 >content-range: bytes 220-234/235
 >content-length: 15
