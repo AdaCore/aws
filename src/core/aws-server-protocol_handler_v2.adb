@@ -57,7 +57,6 @@ with AWS.HTTP2.Connection;
 with AWS.HTTP2.Frame.Data;
 with AWS.HTTP2.Frame.GoAway;
 with AWS.HTTP2.Frame.List;
-with AWS.HTTP2.Frame.Ping;
 with AWS.HTTP2.Frame.RST_Stream;
 with AWS.HTTP2.Frame.Settings;
 with AWS.HTTP2.Message.List;
@@ -1234,23 +1233,23 @@ begin
             --  First check that the possibly new stream id is not below
             --  last stream id.
 
-            if Frame.Kind = K_Invalid then
-               --  Check if the frame is valid, if not we
-               --  need to send back a GOAWAY immediatly.
+            if Frame.Kind = K_Invalid
+              and then Frame.Is_Valid (Ctx.Settings.all, Error)
+            then
+               --  A frame of an unknown type is ignored and discarded, its
+               --  payload has been skipped when reading it (RFC 7540 4.1 and
+               --  5.5). A too large frame is handled below as an invalid
+               --  frame.
 
                if In_Header then
                   --  Unknown extension frame in the middle of a header block
-                  --  (RFC 7450, 5.5).
+                  --  (RFC 7540 5.5).
 
                   Go_Away
                     (C_Protocol_Error,
                      "unknown frame in the middle of a header block");
 
                   exit For_Every_Frame;
-
-               else
-                  HTTP2.Frame.Ping.Create
-                    (Flags => HTTP2.Frame.End_Stream_Flag).Send (Sock.all);
                end if;
 
             elsif Frame.Kind = K_Settings

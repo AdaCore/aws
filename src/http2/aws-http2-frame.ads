@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                      Copyright (C) 2021, AdaCore                         --
+--                     Copyright (C) 2021-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -210,8 +210,12 @@ private
    end record with Unchecked_Union;
 
    type Object is new Finalization.Controlled with record
-      Header  : Header_View;
-      Counter : Utils.Counter_Access; -- Standard ref counting
+      Header   : Header_View;
+      Counter  : Utils.Counter_Access; -- Standard ref counting
+      Received : Boolean := False;
+      --  Set for a frame read from a socket. Such a frame is always defined,
+      --  even if its header has the default values (an empty frame of an
+      --  unknown type on stream 0 without flag).
    end record;
 
    procedure Release (Self : in out Object) is null;
@@ -227,7 +231,7 @@ private
    type Padding is new Byte_1 with Size => 8;
 
    function Is_Defined (Self : Object) return Boolean is
-     (Self.Header.H /= Header'(others => <>));
+     (Self.Received or else Self.Header.H /= Header'(others => <>));
 
    function Kind (Self : Object) return Kind_Type is
      (Self.Header.H.Kind);

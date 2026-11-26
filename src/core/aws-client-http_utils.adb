@@ -497,7 +497,17 @@ package body AWS.Client.HTTP_Utils is
    begin
       Response.Set.Mode (Result, Response.No_Data);
 
-      if Frame.Stream_Id = 0 then
+      if Frame.Kind = HTTP2.Frame.K_Invalid then
+         --  A frame of an unknown type is ignored and discarded, its payload
+         --  has been skipped when reading it (RFC 7540 4.1 and 5.5). A too
+         --  large frame has not been read and the connection can't be used
+         --  anymore.
+
+         if not Frame.Is_Valid (Ctx.Settings.all, Error) then
+            raise HTTP2.Protocol_Error with "frame too large";
+         end if;
+
+      elsif Frame.Stream_Id = 0 then
          case Frame.Kind is
             when HTTP2.Frame.K_GoAway =>
                declare
