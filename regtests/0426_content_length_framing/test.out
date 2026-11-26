@@ -1,0 +1,27 @@
+valid length
+   200 /first received 5 bytes "hello"
+   200 /second received 0 bytes ""
+list of the same length
+   200 /first received 5 bytes "hello"
+   200 /second received 0 bytes ""
+headers with the same length
+   200 /first received 5 bytes "hello"
+   200 /second received 0 bytes ""
+headers with different lengths
+   400 (connection closed)
+list of different lengths
+   400 (connection closed)
+not a number
+   400 (connection closed)
+negative number
+   400 (connection closed)
+number with a sign
+   400 (connection closed)
+number with underscore
+   400 (connection closed)
+based number
+   400 (connection closed)
+number with exponent
+   400 (connection closed)
+empty value
+   400 (connection closed)

@@ -29,6 +29,7 @@
 
 with Ada.Characters.Handling;
 with Ada.Strings.Fixed;
+with Ada.Strings.Maps;
 with Ada.Unchecked_Deallocation;
 
 with GNAT.SHA256;
@@ -42,6 +43,7 @@ with AWS.Resources.Streams.Memory.ZLib;
 with AWS.Server;
 with AWS.Translator;
 with AWS.URL.Set;
+with AWS.Utils;
 with ZLib;
 
 package body AWS.Status.Set is
@@ -813,24 +815,76 @@ package body AWS.Status.Set is
    begin
       Authorization (D);
 
-      declare
-         Content_Length : constant String :=
-                            AWS.Headers.Get
-                              (D.Header, Messages.Content_Length_Token);
-      begin
-         if Content_Length /= "" then
-            D.Content_Length := Stream_Element_Count'Value (Content_Length);
+      if AWS.Headers.Exist (D.Header, Messages.Content_Length_Token) then
+         --  The Content-Length value must be a number. A list of the same
+         --  number, from several headers or a comma separated list, is
+         --  accepted. Any other value makes the message framing invalid
+         --  (RFC 9110 8.6 and RFC 9112 6.3).
 
-         --  Special case for the websockets draft76: even though there is no
-         --  Content-Length header, the message contains 8 bytes that are part
-         --  of the challenge and must be available to AWS.
+         declare
+            use Ada.Strings.Fixed;
+            use Ada.Strings.Maps;
 
-         elsif AWS.Headers.Exist
-           (D.Header, Messages.Sec_WebSocket_Key1_Token)
-         then
-            D.Content_Length := 8;
-         end if;
-      end;
+            Values : constant String :=
+                       AWS.Headers.Get_Values
+                         (D.Header, Messages.Content_Length_Token);
+            OWS    : constant Character_Set :=
+                       To_Set (' ' & ASCII.HT);
+            Max    : constant := 18;
+            --  Maximum number of digits, any such value fits into
+            --  Stream_Element_Count.
+            First  : Positive := Values'First;
+            Sep    : Natural;
+            Length : Stream_Element_Count := 0;
+            Found  : Boolean := False;
+         begin
+            loop
+               Sep := Index (Values (First .. Values'Last), ",");
+
+               declare
+                  Item  : constant String :=
+                            Trim
+                              (Values
+                                 (First
+                                  .. (if Sep = 0 then Values'Last
+                                      else Sep - 1)),
+                               OWS, OWS);
+                  Value : Stream_Element_Count;
+               begin
+                  if not Utils.Is_Number (Item) or else Item'Length > Max
+                  then
+                     raise Message_Framing_Error
+                       with "invalid Content-Length header: " & Values;
+                  end if;
+
+                  Value := Stream_Element_Count'Value (Item);
+
+                  if Found and then Value /= Length then
+                     raise Message_Framing_Error
+                       with "invalid Content-Length header: " & Values;
+                  end if;
+
+                  Length := Value;
+                  Found := True;
+               end;
+
+               exit when Sep = 0;
+
+               First := Sep + 1;
+            end loop;
+
+            D.Content_Length := Length;
+         end;
+
+      --  Special case for the websockets draft76: even though there is no
+      --  Content-Length header, the message contains 8 bytes that are part
+      --  of the challenge and must be available to AWS.
+
+      elsif AWS.Headers.Exist
+        (D.Header, Messages.Sec_WebSocket_Key1_Token)
+      then
+         D.Content_Length := 8;
+      end if;
 
       D.SOAP_Action := AWS.Headers.Exist (D.Header, Messages.SOAPAction_Token);
 

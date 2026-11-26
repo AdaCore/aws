@@ -36,6 +36,12 @@ package AWS.Status.Set is
 
    use type Net.Socket_Access;
 
+   Message_Framing_Error : exception;
+   --  Raised when the framing of a request message is invalid, for example
+   --  an invalid Content-Length header (RFC 9112 6.3). The length of the
+   --  message cannot be determined, the server must answer with a 400 status
+   --  and close the connection.
+
    procedure Reset (D : in out Data) with
      Post => Socket (D) = null;
    --  Reset the status data for a new use
@@ -52,7 +58,8 @@ package AWS.Status.Set is
 
    procedure Read_Header (Socket : Net.Socket_Type'Class; D : in out Data);
    --  Read all header data from the socket and fill the appropriate
-   --  data's fields.
+   --  data's fields. Raises Message_Framing_Error if the Content-Length
+   --  header is invalid.
 
    procedure Headers (D : in out Data; Headers : AWS.Headers.List);
 
@@ -200,6 +207,7 @@ package AWS.Status.Set is
    procedure Update_Data_From_Header (D : in out Data);
    --  Update some Data fields from the internal Data header container.
    --  The Update_Data_From_Header should be called after the complete
-   --  header parsing.
+   --  header parsing. Raises Message_Framing_Error if the Content-Length
+   --  header is invalid.
 
 end AWS.Status.Set;

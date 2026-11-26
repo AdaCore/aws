@@ -327,6 +327,27 @@ begin
          when Expectation_Failed =>
             exit For_Every_Request when not Send_Error_Answer;
 
+         when E : AWS.Status.Set.Message_Framing_Error =>
+            --  The length of the message cannot be determined, the server
+            --  must answer with a 400 status and close the connection (RFC
+            --  9112 6.3).
+
+            AWS.Log.Write
+              (LA.Server.Error_Log,
+               Request,
+               Utils.CRLF_2_Spaces (Exception_Information (E)));
+
+            Will_Close := True;
+
+            Error_Answer := Response.Build
+              (Status_Code  => Messages.S400,
+               Content_Type => MIME.Text_Plain,
+               Message_Body => Exception_Message (E));
+
+            LA.Server.Slots.Mark_Phase (LA.Line, Server_Response);
+
+            exit For_Every_Request when not Send_Error_Answer;
+
          when E : Wrong_Request_Line =>
             AWS.Log.Write
               (LA.Server.Error_Log,
