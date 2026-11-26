@@ -95,7 +95,13 @@ is
      with Pre => Frame.Stream_Id = 0;
    --  Handle a control frame (Frame id = 0)
 
+   Malformed_Request : exception;
+   --  Raised when a request is malformed, this is a stream error (RFC 7540
+   --  8.1.2.6).
+
    procedure Handle_Message (Stream : in out HTTP2.Stream.Object);
+   --  Handle the request on Stream, raises Malformed_Request if the request
+   --  is malformed.
 
    function Handle_Message
      (Stream       : HTTP2.Stream.Object;
@@ -763,8 +769,7 @@ is
       Validate_Headers (Headers, Error);
 
       if Error /= HTTP2.C_No_Error then
-         raise HTTP2.Protocol_Error with
-           HTTP2.Exception_Message (Error, "headers validity check fails");
+         raise Malformed_Request with "headers validity check fails";
       end if;
 
       AWS.Status.Set.Update_Data_From_Header (Status);
@@ -995,6 +1000,17 @@ begin
       --  resources are released and it is kept as closed. The oldest closed
       --  stream is then removed if needed.
 
+      procedure Reset_Stream (Id : HTTP2.Stream_Id; Error : Error_Codes);
+      --  A stream error, the stream is reset with the given error code and
+      --  the answer being sent, if any, is dropped (RFC 7540 5.4.2).
+
+      procedure Handle_Request (Id : HTTP2.Stream_Id);
+      --  Handle the request on stream Id, a malformed request is a stream
+      --  error (RFC 7540 8.1.2.6).
+
+      Peer_GoAway : Boolean := False;
+      --  Set when a GOAWAY frame has been received from the client
+
       ------------
       -- Cancel --
       ------------
@@ -1041,6 +1057,20 @@ begin
          end if;
       end Check_Closed;
 
+      --------------------
+      -- Handle_Request --
+      --------------------
+
+      procedure Handle_Request (Id : HTTP2.Stream_Id) is
+      begin
+         Handle_Message (S (Id));
+      exception
+         when E : Malformed_Request =>
+            AWS.Log.Write
+              (LA.Server.Error_Log, S (Id).Status.all, Exception_Message (E));
+            Reset_Stream (Id, C_Protocol_Error);
+      end Handle_Request;
+
       -----------------
       -- Has_Pending --
       -----------------
@@ -1050,6 +1080,17 @@ begin
          return (for some M of Deferred_Messages => M.Stream_Id = Id)
            or else (for some F of Answers => F.Stream_Id = Id);
       end Has_Pending;
+
+      ------------------
+      -- Reset_Stream --
+      ------------------
+
+      procedure Reset_Stream (Id : HTTP2.Stream_Id; Error : Error_Codes) is
+      begin
+         Cancel (Id);
+         S (Id).Send_Frame
+           (HTTP2.Frame.RST_Stream.Create (Stream_Id => Id, Error => Error));
+      end Reset_Stream;
 
    begin
       --  We now need to answer to the request made during the upgrade
@@ -1290,11 +1331,27 @@ begin
 
          LA.Server.Slots.Mark_Phase (LA.Line, Client_Header);
 
-         exit For_Every_Frame when Active_Streams = 0
+         if Active_Streams = 0
            and then Deferred_Messages.Is_Empty
            and then Answers.Is_Empty
-           and then (Will_Close
-                     or else not Next_Request_Or_Give_Back (LA, Sock, H2_Ref));
+         then
+            if Will_Close then
+               --  The connection is closed by the server, a GOAWAY frame
+               --  tells the client which streams have been processed (RFC
+               --  7540 6.8).
+
+               if not Peer_GoAway then
+                  HTTP2.Frame.GoAway.Create
+                    (Stream_Id => Last_SID,
+                     Error     => C_No_Error).Send (Sock.all);
+               end if;
+
+               exit For_Every_Frame;
+
+            elsif not Next_Request_Or_Give_Back (LA, Sock, H2_Ref) then
+               exit For_Every_Frame;
+            end if;
+         end if;
 
          --  Get frame
 
@@ -1410,10 +1467,16 @@ begin
                exit For_Every_Frame;
 
             elsif Frame.Kind = K_GoAway then
-               --  if a GOAWAY frame is received we need to exit now
+               --  The client does not open new streams anymore and the
+               --  connection is closed after the answers of the requests
+               --  already received have been sent (RFC 7540 6.8). If the
+               --  connection is closed on an error it is closed now.
 
                Will_Close := True;
-               exit For_Every_Frame;
+               Peer_GoAway := True;
+
+               exit For_Every_Frame when
+                 HTTP2.Frame.GoAway.Object (Frame).Error /= C_No_Error;
 
             elsif Stream_Id = 0 then
                Handle_Control_Frame (Frame, Error);
@@ -1486,23 +1549,20 @@ begin
 
                   S (Stream_Id).Received_Frame (Ctx, Frame, Error);
 
-                  if Error /= C_No_Error then
-                     if Error = C_Flow_Control_Error then
-                        HTTP2.Frame.RST_Stream.Create
-                          (Stream_Id => Stream_Id,
-                           Error     => Error).Send (Sock.all);
-                        exit For_Every_Frame;
+                  if Error = C_Flow_Control_Error then
+                     --  The flow-control window of the stream is above the
+                     --  maximum, this is a stream error (RFC 7540 6.9.1).
 
-                     else
-                        Go_Away
-                          (Error,
-                           Error'Img & " from Received_Frame "
-                           & S (Stream_Id).Error_Detail'Img);
-                        exit For_Every_Frame;
-                     end if;
-                  end if;
+                     Reset_Stream (Stream_Id, Error);
 
-                  if Frame.Kind = K_RST_Stream then
+                  elsif Error /= C_No_Error then
+                     Go_Away
+                       (Error,
+                        Error'Img & " from Received_Frame "
+                        & S (Stream_Id).Error_Detail'Img);
+                     exit For_Every_Frame;
+
+                  elsif Frame.Kind = K_RST_Stream then
                      --  The stream has been reset by the client, no more
                      --  frame can be sent on it: the answer being sent, if
                      --  any, is dropped (RFC 7540 5.4.2 and 6.4).
@@ -1542,7 +1602,7 @@ begin
                      elsif S (Stream_Id).Upload_State
                        /= Stream.Upload_Rejected
                      then
-                        Handle_Message (S (Stream_Id));
+                        Handle_Request (Stream_Id);
                      end if;
 
                   elsif S (Stream_Id).Upload_State = Stream.Upload_Oversize
@@ -1553,7 +1613,7 @@ begin
                      --  for the body.
 
                      LA.Server.Slots.Mark_Phase (LA.Line, Server_Processing);
-                     Handle_Message (S (Stream_Id));
+                     Handle_Request (Stream_Id);
                   end if;
 
                   --  The stream may now be closed and have nothing more to
@@ -1582,6 +1642,24 @@ exception
         (LA.Server.Error_Log,
          LA.Stat.all,
          Utils.CRLF_2_Spaces (Exception_Information (E)));
+
+      --  A connection error, it is reported with a GOAWAY frame (RFC 7540
+      --  5.4.1) whose error code is in the exception message.
+
+      declare
+         use type HTTP2.Error_Codes;
+         Code : constant HTTP2.Error_Codes :=
+                  HTTP2.Exception_Code (Exception_Message (E));
+      begin
+         HTTP2.Frame.GoAway.Create
+           (Stream_Id => Last_SID,
+            Error     => (if Code = HTTP2.C_No_Error
+                          then HTTP2.C_Protocol_Error
+                          else Code)).Send (Sock.all);
+      exception
+         when Net.Socket_Error =>
+            null;
+      end;
 
       Process_Error (E);
 
