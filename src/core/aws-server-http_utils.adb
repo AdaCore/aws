@@ -930,10 +930,13 @@ package body AWS.Server.HTTP_Utils is
          end if;
 
       exception
-         when Upload_Size_Limit_Error =>
-            --  The upload size limit was exceeded while reading the part
-            --  data. The file cannot be completed so remove it, the file
-            --  object is finalized (and so closed) on scope exit.
+         when others =>
+            --  The part data cannot be read completely, for example the
+            --  upload size limit is exceeded, the client has closed the
+            --  connection or the server is out of memory. The file cannot
+            --  be completed so remove it, the file object is finalized (and
+            --  so closed) on scope exit. The exception is propagated, the
+            --  protocol handler decides on the answer.
 
             if Mode in Attachment .. File_Upload then
                begin
