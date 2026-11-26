@@ -27,6 +27,7 @@
 --  covered by the  GNU Public License.                                     --
 ------------------------------------------------------------------------------
 
+with Ada.Calendar.Time_Zones;
 with Ada.Characters.Handling;
 with Ada.Directories;
 with Ada.Streams.Stream_IO;
@@ -1614,7 +1615,18 @@ package body AWS.Server.HTTP_Utils is
 
       if Filename /= "" then
          if Resources.Is_Regular_File (Filename) then
-            File_Time := Resources.File_Timestamp (Filename);
+            --  The HTTP dates are in GMT (RFC 9110 5.6.7), the time is
+            --  converted as done for the Date header (see Utils.GMT_Clock)
+            --  as Messages.To_HTTP_Date uses the time components.
+
+            declare
+               use Ada.Calendar;
+               Time : constant Calendar.Time :=
+                        Resources.File_Timestamp (Filename);
+            begin
+               File_Time :=
+                 Time - Duration (Time_Zones.UTC_Time_Offset (Time)) * 60;
+            end;
 
             if Utils.Is_Valid_HTTP_Date (Status.If_Modified_Since (C_Stat))
               and then

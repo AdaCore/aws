@@ -1,0 +1,6 @@
+HTTP/1.1
+   Last-Modified is the file time in GMT: TRUE
+   If-Modified-Since with the Last-Modified value: 304
+HTTP/2
+   Last-Modified is the file time in GMT: TRUE
+   If-Modified-Since with the Last-Modified value: 304

@@ -123,7 +123,8 @@ package AWS.Server.HTTP_Utils is
      (C_Stat    : Status.Data;
       Filename  : String;
       File_Time : out Ada.Calendar.Time) return Resource_Status;
-   --  Get resource status
+   --  Get resource status. File_Time is the modification time of the file
+   --  converted to GMT as expected by Messages.To_HTTP_Date.
 
    generic
       with procedure Data
