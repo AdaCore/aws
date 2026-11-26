@@ -57,7 +57,8 @@ package AWS.HTTP2.Stream is
      (Error_No_Details, Error_Stream_Id_Even, Error_From_Idle,
       Error_Reserved_Remote, Error_Half_Closed_Local, Error_Half_Closed_Remote,
       Error_Closed, Error_No_Continuation, Error_Continuation, Error_Priority,
-      Error_Window_Update, Error_Headers, Error_Content_Length);
+      Error_Window_Update, Error_Headers, Error_Content_Length,
+      Error_Header_Block_Size);
 
    type Object is tagged private;
    type Object_Access is access all Object'Class;
@@ -179,6 +180,11 @@ package AWS.HTTP2.Stream is
      with Pre => Self.Is_Defined;
    --  Returns error detail
 
+   function Headers_Too_Large (Self : Object) return Boolean
+     with Pre => Self.Is_Defined;
+   --  Returns True if a header list received is larger than the local
+   --  maximum header list size, the headers have then been discarded.
+
 private
 
    type Object is tagged record
@@ -207,6 +213,11 @@ private
       Reset_Sent          : Boolean              := False;
       Trailers            : Boolean              := False;
       Sent_End_Stream     : Boolean              := False;
+      Header_Block_Size   : Natural              := 0;
+      --  Size of the header block being received, HEADERS and CONTINUATION
+      --  frames payload.
+      Headers_Too_Large   : Boolean              := False;
+      --  Set when a header list larger than the limit has been received
       --  Set when a HEADERS frame with END_STREAM has been sent, the stream
       --  local side is closed at the end of its header block.
       --  Set when receiving a header block after the first one
@@ -251,6 +262,9 @@ private
 
    function Error_Detail (Self : Object) return Error_Details is
      (Self.Error_Detail);
+
+   function Headers_Too_Large (Self : Object) return Boolean is
+     (Self.Headers_Too_Large);
 
    function Content_Length (Self : Object) return Content_Length_Type is
      (Self.Content_Length);

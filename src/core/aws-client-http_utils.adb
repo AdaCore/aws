@@ -521,6 +521,23 @@ package body AWS.Client.HTTP_Utils is
       Answers : HTTP2.Frame.List.Object;
       Error   : Error_Codes := C_No_Error;
       Add_FC  : Integer     := 0;
+
+      procedure Check_Header_Block_Size (Error : Error_Codes);
+      --  A header block larger than the client maximum header list size is
+      --  not processed, the connection can't be used anymore (RFC 7540
+      --  10.5.1).
+
+      -----------------------------
+      -- Check_Header_Block_Size --
+      -----------------------------
+
+      procedure Check_Header_Block_Size (Error : Error_Codes) is
+      begin
+         if Error = C_Enhance_Your_CALM then
+            raise HTTP2.Protocol_Error with "header block too large";
+         end if;
+      end Check_Header_Block_Size;
+
    begin
       Response.Set.Mode (Result, Response.No_Data);
 
@@ -624,6 +641,7 @@ package body AWS.Client.HTTP_Utils is
                                Frame.Has_Flag (HTTP2.Frame.End_Headers_Flag);
             begin
                Discarded.Received_Frame (Ctx, Frame, Error);
+               Check_Header_Block_Size (Error);
 
                while not End_Headers loop
                   declare
@@ -639,6 +657,7 @@ package body AWS.Client.HTTP_Utils is
                      end if;
 
                      Discarded.Received_Frame (Ctx, Next, Error);
+                     Check_Header_Block_Size (Error);
                      End_Headers :=
                        Next.Has_Flag (HTTP2.Frame.End_Headers_Flag);
                   end;
@@ -660,6 +679,7 @@ package body AWS.Client.HTTP_Utils is
             Frame.Stream_Id'Img & Stream.Identifier'Img);
 
          Stream.Received_Frame (Ctx, Frame, Error);
+         Check_Header_Block_Size (Error);
 
          --  The stream has been reset by the server before the response was
          --  complete, no more frames will be received for it.
@@ -721,6 +741,13 @@ package body AWS.Client.HTTP_Utils is
       end loop;
 
       if Stream.Is_Message_Ready then
+         --  A response with a header list larger than the client limit can
+         --  be discarded (RFC 7540 10.5.1).
+
+         if Stream.Headers_Too_Large then
+            raise Protocol_Error with "response header list too large";
+         end if;
+
          --  Set headers into Answer
 
          Response.Set.Headers (Result, Stream.Headers);

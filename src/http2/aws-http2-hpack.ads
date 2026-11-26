@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                      Copyright (C) 2021, AdaCore                         --
+--                     Copyright (C) 2021-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -42,7 +42,14 @@ package AWS.HTTP2.HPACK is
    function Decode
      (Table    : not null access HPACK.Table.Object;
       Settings : not null access HTTP2.Connection.Object) return Headers.List;
-   --  Decode a stream and return the conrresponding header list
+   --  Decode a stream and return the conrresponding header list. Raises
+   --  Header_List_Too_Large if the header list is larger than the local
+   --  SETTINGS_MAX_HEADER_LIST_SIZE.
+
+   Header_List_Too_Large : exception;
+   --  The decoded header list is larger than the local maximum header list
+   --  size. The whole header block has been decoded to keep the header
+   --  compression state consistent (RFC 7540 10.5.1).
 
    function Encode
      (Table    : not null access HPACK.Table.Object;

@@ -99,11 +99,13 @@ is
 
    function Handle_Message
      (Stream       : HTTP2.Stream.Object;
-      Upload_Error : String := "") return AWS.HTTP2.Message.Object;
+      Upload_Error : String := "";
+      Error_Code   : Messages.Status_Code := Messages.S413)
+      return AWS.HTTP2.Message.Object;
    --  Create the response for the request on Stream. If Upload_Error is not
-   --  empty, the upload size limit has been exceeded while storing the body
-   --  and a 413 response is created with this message without calling the
-   --  user's callback.
+   --  empty, a response with Error_Code is created with this message without
+   --  calling the user's callback. For example the upload size limit has
+   --  been exceeded while storing the body (413).
 
    procedure Handle_Body (Stream : HTTP2.Stream.Object);
 
@@ -476,7 +478,9 @@ is
 
    function Handle_Message
      (Stream       : HTTP2.Stream.Object;
-      Upload_Error : String := "") return AWS.HTTP2.Message.Object
+      Upload_Error : String := "";
+      Error_Code   : Messages.Status_Code := Messages.S413)
+      return AWS.HTTP2.Message.Object
    is
       Status : AWS.Status.Data renames Stream.Status.all;
    begin
@@ -526,7 +530,7 @@ is
          R : Response.Data :=
                (if Upload_Error /= ""
                 then Response.Build
-                       (Status_Code  => Messages.S413,
+                       (Status_Code  => Error_Code,
                         Content_Type => MIME.Text_Plain,
                         Message_Body => Upload_Error)
                 elsif Stream.Upload_State = HTTP2.Stream.Upload_Oversize
@@ -1369,7 +1373,25 @@ begin
                   end if;
                end if;
 
-               if S (Stream_Id).Is_Message_Ready
+               if S (Stream_Id).Headers_Too_Large
+                 and then S (Stream_Id).Upload_State = Stream.Upload_Idle
+               then
+                  --  The request header list is larger than the server
+                  --  limit, it has been discarded. The request is answered
+                  --  with an error without calling the user's callback (RFC
+                  --  7540 10.5.1). The body, if any, is discarded and the
+                  --  stream is reset once the answer is sent.
+
+                  LA.Server.Slots.Mark_Phase (LA.Line, Server_Processing);
+                  S (Stream_Id).Upload_Decision (Allow => False);
+
+                  Deferred_Messages.Append
+                    (Handle_Message
+                       (S (Stream_Id),
+                        "Request header fields too large",
+                        Error_Code => Messages.S431));
+
+               elsif S (Stream_Id).Is_Message_Ready
                  and then Prev_State < Stream.Half_Closed_Remote
                then
                   LA.Server.Slots.Mark_Phase (LA.Line, Server_Processing);

@@ -136,6 +136,8 @@ package body AWS.HTTP2.Stream is
          Reset_Sent          => False,
          Trailers            => False,
          Sent_End_Stream     => False,
+         Header_Block_Size   => 0,
+         Headers_Too_Large   => False,
          Data_Flow           => Unknown,
          Error_Detail        => <>)
       do
@@ -253,15 +255,33 @@ package body AWS.HTTP2.Stream is
 
    begin
       if not Apply then
-         declare
-            Discarded : constant AWS.Headers.List := Parse_Header
-              with Unreferenced;
          begin
-            return;
+            declare
+               Discarded : constant AWS.Headers.List := Parse_Header
+                 with Unreferenced;
+            begin
+               null;
+            end;
+         exception
+            when HPACK.Header_List_Too_Large =>
+               --  The header list is discarded anyway
+               null;
          end;
+
+         return;
       end if;
 
-      Self.Headers.Union (Parse_Header, Unique => False);
+      begin
+         Self.Headers.Union (Parse_Header, Unique => False);
+      exception
+         when HPACK.Header_List_Too_Large =>
+            --  The header block has been decoded but the header list is too
+            --  large, it is discarded. The message must be answered with an
+            --  error (RFC 7540 10.5.1).
+
+            Self.Headers_Too_Large := True;
+            return;
+      end;
 
       --  The content-length and the upload size limit are only checked for
       --  the first header block, not for the trailers sent after the body
@@ -377,6 +397,32 @@ package body AWS.HTTP2.Stream is
          Error := C_Protocol_Error;
          Info  := Error_Stream_Id_Even;
          return;
+      end if;
+
+      --  The frames of a header block are kept until the end of the block,
+      --  the size of the block is limited to the local maximum header list
+      --  size. A larger block is not processed, the connection is then
+      --  closed (RFC 7540 10.5.1). This also protects against an endless
+      --  flow of CONTINUATION frames.
+
+      if Frame.Kind in K_Headers | K_Continuation then
+         declare
+            Limit  : constant Natural :=
+                       Ctx.Settings.Max_Header_List_Size (Connection.Local);
+            Length : constant Natural := Natural (Frame.Length);
+         begin
+            if Frame.Kind = K_Headers then
+               Self.Header_Block_Size := 0;
+            end if;
+
+            if Length > Limit - Self.Header_Block_Size then
+               Error := C_Enhance_Your_CALM;
+               Info  := Error_Header_Block_Size;
+               return;
+            end if;
+
+            Self.Header_Block_Size := @ + Length;
+         end;
       end if;
 
       --  Handle Stream States - See RFC-7540 5.1

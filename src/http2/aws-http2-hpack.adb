@@ -130,7 +130,36 @@ package body AWS.HTTP2.HPACK is
       --  Returns byte, but check for end of stream before and raise exception
       --  if unexpected.
 
-      Headers : AWS.Headers.List;
+      procedure Add (Name, Value : String);
+      --  Add a decoded header into the list if the header list size limit is
+      --  not exceeded.
+
+      Headers   : AWS.Headers.List;
+
+      Limit     : constant Stream_Element_Count :=
+                    Stream_Element_Count
+                      (Settings.Max_Header_List_Size (Connection.Local));
+      List_Size : Stream_Element_Count := 0;
+      --  The header list size, each field is accounted with its name and
+      --  value length and an overhead of 32 bytes (RFC 7540 6.5.2).
+
+      ---------
+      -- Add --
+      ---------
+
+      procedure Add (Name, Value : String) is
+      begin
+         --  Once the limit is exceeded the header list will be dropped, the
+         --  headers are still decoded but not recorded.
+
+         if List_Size <= Limit then
+            List_Size := @ + Name'Length + Value'Length + 32;
+
+            if List_Size <= Limit then
+               AWS.Headers.Add (Headers, Name, Value);
+            end if;
+         end if;
+      end Add;
 
       subtype Int_Bit is Positive range 1 .. 7;
 
@@ -183,7 +212,7 @@ package body AWS.HTTP2.HPACK is
          I : constant HPACK.Table.Name_Value :=
                HPACK.Table.Get_Name_Value (Table.all, Positive (Idx));
       begin
-         AWS.Headers.Add (Headers, I.Name, I.Value);
+         Add (I.Name, I.Value);
       end Get_Indexed_Name_Value;
 
       -----------------
@@ -340,7 +369,7 @@ package body AWS.HTTP2.HPACK is
                Value : constant String := Get_String_Literal;
             begin
                Table.Insert (Name, Value);
-               AWS.Headers.Add (Headers, Name, Value);
+               Add (Name, Value);
             end;
 
             Data := True;
@@ -404,12 +433,17 @@ package body AWS.HTTP2.HPACK is
                           else Get_Indexed_Name (Idx));
                Value : constant String := Get_String_Literal;
             begin
-               AWS.Headers.Add (Headers, Name, Value);
+               Add (Name, Value);
             end;
 
             Data := True;
          end if;
       end loop;
+
+      if List_Size > Limit then
+         raise Header_List_Too_Large with
+           "header list size above" & Limit'Image;
+      end if;
 
       return Headers;
    end Decode;
