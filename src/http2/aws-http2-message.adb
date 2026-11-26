@@ -479,7 +479,9 @@ package body AWS.HTTP2.Message is
 
          function Chunk_Size return Stream_Element_Count is
            (Stream_Element_Count
-              (Positive'Min (FCW, Positive (Ctx.Settings.Max_Frame_Size))));
+              (Positive'Min
+                 (FCW,
+                  Positive (Ctx.Settings.Max_Frame_Size (Connection.Peer)))));
 
       begin
          Resources.Streams.Create (File, Self.M_Body);
@@ -513,7 +515,8 @@ package body AWS.HTTP2.Message is
 
          Max_Size : constant Stream_Element_Count :=
                       Stream_Element_Count
-                        (Connection.Max_Frame_Size (Ctx.Settings.all));
+                        (Connection.Max_Frame_Size
+                           (Ctx.Settings.all, Connection.Peer));
          First    : Stream_Element_Offset := Block'First;
          Last     : Stream_Element_Offset;
       begin

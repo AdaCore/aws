@@ -29,7 +29,6 @@
 
 with Ada.Containers;
 
-with AWS.Default;
 with AWS.HTTP2.Connection;
 with AWS.HTTP2.Frame.Continuation;
 with AWS.HTTP2.Frame.Data;
@@ -106,10 +105,12 @@ package body AWS.HTTP2.Stream is
    ------------
 
    function Create
-     (Sock        : not null Net.Socket_Access;
-      Identifier  : Id;
-      Window_Size : Natural;
-      Weight      : Byte_1 := Frame.Priority.Default_Weight) return Object is
+     (Sock                : not null Net.Socket_Access;
+      Identifier          : Id;
+      Window_Size         : Natural;
+      Weight              : Byte_1 := Frame.Priority.Default_Weight;
+      Receive_Window_Size : Natural := Default.HTTP2_Initial_Window_Size)
+      return Object is
    begin
       return Self : Object := Object'
         (Sock                => Sock,
@@ -124,7 +125,7 @@ package body AWS.HTTP2.Stream is
          Header_Found        => False,
          Upload_State        => Upload_Idle,
          Flow_Send_Window    => Window_Size,
-         Flow_Receive_Window => Default.HTTP2_Initial_Window_Size,
+         Flow_Receive_Window => Receive_Window_Size,
          Bytes_Sent          => 0,
          Weight              => Weight,
          Stream_Dependency   => 0,
@@ -636,7 +637,7 @@ package body AWS.HTTP2.Stream is
                Ctx.Settings.Update_Flow_Receive_Window (-FL);
 
                if Self.Flow_Receive_Window
-                 < Positive (Ctx.Settings.Max_Frame_Size)
+                 < Positive (Ctx.Settings.Max_Frame_Size (Connection.Local))
                  and then Self.Upload_State in Upload_Idle | Upload_Accepted
                  and then not Was_Closed
                then
@@ -651,7 +652,7 @@ package body AWS.HTTP2.Stream is
                end if;
 
                if Ctx.Settings.Flow_Receive_Window
-                 < Positive (Ctx.Settings.Max_Frame_Size)
+                 < Positive (Ctx.Settings.Max_Frame_Size (Connection.Local))
                then
                   declare
                      Increment : constant WU.Size_Increment_Type :=

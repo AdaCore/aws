@@ -114,6 +114,11 @@ is
 
    function Create_HTTP2_Context return Context.Object;
 
+   function Create_Stream (Id : HTTP2.Stream_Id) return HTTP2.Stream.Object;
+   --  Create a new stream with the initial flow-control windows from the
+   --  client settings for the data sent and from the server settings for
+   --  the data received (RFC 7540 6.9.2).
+
    Case_Sensitive_Parameters : constant Boolean :=
                                  CNF.Case_Sensitive_Parameters
                                    (LA.Server.Properties);
@@ -189,6 +194,20 @@ is
    end Create_HTTP2_Context;
 
    Ctx : constant Context.Object := Create_HTTP2_Context;
+
+   -------------------
+   -- Create_Stream --
+   -------------------
+
+   function Create_Stream (Id : HTTP2.Stream_Id) return HTTP2.Stream.Object is
+   begin
+      return HTTP2.Stream.Create
+        (Sock, Id,
+         Window_Size         =>
+           Ctx.Settings.Initial_Window_Size (HTTP2.Connection.Peer),
+         Receive_Window_Size =>
+           Ctx.Settings.Initial_Window_Size (HTTP2.Connection.Local));
+   end Create_Stream;
 
    --------------
    -- Finalize --
@@ -932,7 +951,10 @@ begin
 
       Max_Stream    : constant Containers.Count_Type :=
                         Containers.Count_Type
-                          (Ctx.Settings.Max_Concurrent_Streams);
+                          (Ctx.Settings.Max_Concurrent_Streams
+                             (HTTP2.Connection.Local));
+      --  The number of streams the client can open is limited by the server
+      --  settings (RFC 7540 5.1.2 and 6.5.2).
       Stream_Opened : Containers.Count_Type := 0;
       In_Header     : Boolean := False;
       --  Need to avoid unknown extension frame in the middle of a header block
@@ -942,9 +964,7 @@ begin
       --  We now need to answer to the request made during the upgrade
 
       if AWS.Status.Protocol (Request) = AWS.Status.H2C then
-         S.Insert
-           (1,
-            HTTP2.Stream.Create (Sock,  1, Ctx.Settings.Initial_Window_Size));
+         S.Insert (1, Create_Stream (1));
          Stream_Opened := @ + 1;
          Last_SID := 1;
 
@@ -1321,10 +1341,7 @@ begin
                         Last_SID := Stream_Id;
                      end if;
 
-                     S.Insert
-                       (Stream_Id,
-                        HTTP2.Stream.Create
-                          (Sock, Stream_Id, Ctx.Settings.Initial_Window_Size));
+                     S.Insert (Stream_Id, Create_Stream (Stream_Id));
                      Stream_Opened := @ + 1;
                   end if;
                end if;

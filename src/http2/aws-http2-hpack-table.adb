@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2021-2024, AdaCore                     --
+--                     Copyright (C) 2021-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -30,8 +30,6 @@
 with Ada.Characters.Handling;
 with Ada.Text_IO;
 
-with AWS.HTTP2.Connection;
-
 package body AWS.HTTP2.HPACK.Table is
 
    use Ada.Containers;
@@ -48,6 +46,10 @@ package body AWS.HTTP2.HPACK.Table is
 
    function NV_Size (NV : Name_Value) return Positive is
      (NV.Name'Length + NV.Value'Length + 32);
+
+   procedure Evict (Self : in out Object);
+   --  Remove the oldest entries until the table size is not above the
+   --  maximum size.
 
    -----------
    -- Clear --
@@ -78,6 +80,26 @@ package body AWS.HTTP2.HPACK.Table is
          end;
       end loop;
    end Dump;
+
+   -----------
+   -- Evict --
+   -----------
+
+   procedure Evict (Self : in out Object) is
+   begin
+      while Self.Dynamic.Size > Self.Max_Size loop
+         declare
+            Item : constant Name_Value := Self.Dynamic.T_IN.First_Element;
+         begin
+            Self.Dynamic.T_IN.Delete_First;
+            Self.Dynamic.Size := @ - NV_Size (Item);
+            Self.Dynamic.Length := @ - 1;
+
+            Self.Dynamic.T_NI.Exclude (Item.Name);
+            Self.Dynamic.T_NI.Exclude (Item.Name & '=' & Item.Value);
+         end;
+      end loop;
+   end Evict;
 
    --------------
    -- Get_Name --
@@ -125,11 +147,10 @@ package body AWS.HTTP2.HPACK.Table is
    --------------------------
 
    function Get_Name_Value_Index
-     (Self     : in out Object;
-      Settings : not null access HTTP2.Connection.Object;
-      Name     : String;
-      Value    : String := "";
-      Both     : out Boolean) return Natural
+     (Self  : in out Object;
+      Name  : String;
+      Value : String := "";
+      Both  : out Boolean) return Natural
    is
       Has_Value : constant Boolean := Value /= "";
       N         : constant String := Characters.Handling.To_Lower (Name);
@@ -157,7 +178,7 @@ package body AWS.HTTP2.HPACK.Table is
          end if;
       end loop;
 
-      Self.Insert (Settings, Name, Value);
+      Self.Insert (Name, Value);
 
       Both := False;
 
@@ -168,11 +189,7 @@ package body AWS.HTTP2.HPACK.Table is
    -- Insert --
    ------------
 
-   procedure Insert
-     (Self        : in out Object;
-      Settings    : not null access HTTP2.Connection.Object;
-      Name, Value : String)
-   is
+   procedure Insert (Self : in out Object; Name, Value : String) is
       N    : constant String := Characters.Handling.To_Lower (Name);
       V    : String renames Value;
       Item : constant Name_Value := (N'Length, V'Length, N, V);
@@ -195,25 +212,10 @@ package body AWS.HTTP2.HPACK.Table is
       end;
 
       --  Clean up table if too large. Remove oldest elements until the table
-      --  size is under the maximum allowed by the server.
+      --  size is under the maximum allowed. An entry larger than the maximum
+      --  size empties the table (RFC 7541 4.4).
 
-      Clean_Up : declare
-         Max_Header_List_Size : constant Integer :=
-                                  Settings.Dynamic_Header_Table_Size;
-      begin
-         while Self.Dynamic.Size > Max_Header_List_Size loop
-            declare
-               Item : constant Name_Value := Self.Dynamic.T_IN.First_Element;
-            begin
-               Self.Dynamic.T_IN.Delete_First;
-               Self.Dynamic.Size := @ - NV_Size (Item);
-               Self.Dynamic.Length := @ - 1;
-
-               Self.Dynamic.T_NI.Exclude (Item.Name);
-               Self.Dynamic.T_NI.Exclude (Item.Name & '=' & Item.Value);
-            end;
-         end loop;
-      end Clean_Up;
+      Self.Evict;
    end Insert;
 
    -------------------
@@ -235,6 +237,16 @@ package body AWS.HTTP2.HPACK.Table is
          end if;
       end;
    end Insert_Static;
+
+   ------------------
+   -- Set_Max_Size --
+   ------------------
+
+   procedure Set_Max_Size (Self : in out Object; Size : Natural) is
+   begin
+      Self.Max_Size := Size;
+      Self.Evict;
+   end Set_Max_Size;
 
 begin
    Insert_Static (":authority", "");

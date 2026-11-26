@@ -131,6 +131,14 @@ package body AWS.Client.HTTP_Utils is
    procedure Next_Stream_Id (Connection : in out HTTP_Connection);
    --  Update client's stream-id to next value
 
+   function Create_H2_Stream
+     (Connection : HTTP_Connection;
+      Ctx        : Server.Context.Object;
+      Id         : HTTP2.Stream_Id) return HTTP2.Stream.Object;
+   --  Create a stream with the initial flow-control windows from the server
+   --  settings for the data sent and from the client settings for the data
+   --  received (RFC 7540 6.9.2).
+
    procedure Get_H2_Frame
      (Connection : in out HTTP_Connection;
       Ctx        : in out Server.Context.Object;
@@ -279,7 +287,9 @@ package body AWS.Client.HTTP_Utils is
       Connection.H2_Connection := HTTP2.Connection.Empty;
 
       Connection.H2_Settings := HTTP_Utils.Get_Settings (Connection.Config);
-      HTTP2.Connection.Set (Connection.H2_Connection, Connection.H2_Settings);
+      HTTP2.Connection.Set
+        (Connection.H2_Connection, Connection.H2_Settings,
+         From => HTTP2.Connection.Local);
       Connection.Enc_Table.Clear;
       Connection.Dec_Table.Clear;
 
@@ -412,6 +422,23 @@ package body AWS.Client.HTTP_Utils is
       when E : Net.Socket_Error =>
          raise Connection_Error with Exceptions.Exception_Message (E);
    end Connect;
+
+   ----------------------
+   -- Create_H2_Stream --
+   ----------------------
+
+   function Create_H2_Stream
+     (Connection : HTTP_Connection;
+      Ctx        : Server.Context.Object;
+      Id         : HTTP2.Stream_Id) return HTTP2.Stream.Object is
+   begin
+      return HTTP2.Stream.Create
+        (Connection.Socket, Id,
+         Window_Size         =>
+           Ctx.Settings.Initial_Window_Size (HTTP2.Connection.Peer),
+         Receive_Window_Size =>
+           Ctx.Settings.Initial_Window_Size (HTTP2.Connection.Local));
+   end Create_H2_Stream;
 
    --------------------------------------
    -- Decrement_Authentication_Attempt --
@@ -591,9 +618,8 @@ package body AWS.Client.HTTP_Utils is
          if Frame.Kind = HTTP2.Frame.K_Headers then
             declare
                Discarded : HTTP2.Stream.Object :=
-                             HTTP2.Stream.Create
-                               (Connection.Socket, Frame.Stream_Id,
-                                Ctx.Settings.Initial_Window_Size);
+                             Create_H2_Stream
+                               (Connection, Ctx, Frame.Stream_Id);
                End_Headers : Boolean :=
                                Frame.Has_Flag (HTTP2.Frame.End_Headers_Flag);
             begin
@@ -622,9 +648,7 @@ package body AWS.Client.HTTP_Utils is
 
       else
          if not Stream.Is_Defined then
-            Stream := HTTP2.Stream.Create
-              (Connection.Socket, Frame.Stream_Id,
-               Ctx.Settings.Initial_Window_Size);
+            Stream := Create_H2_Stream (Connection, Ctx, Frame.Stream_Id);
 
             if Connection.H2_Stream_Id < Frame.Stream_Id then
                Connection.H2_Stream_Id := Frame.Stream_Id;
@@ -929,9 +953,7 @@ package body AWS.Client.HTTP_Utils is
 
       --  Create frames and send them
 
-      Stream := HTTP2.Stream.Create
-        (Connection.Socket,
-         Connection.H2_Stream_Id, Ctx.Settings.Initial_Window_Size);
+      Stream := Create_H2_Stream (Connection, Ctx, Connection.H2_Stream_Id);
 
       Next_Stream_Id (Connection);
 
@@ -1284,9 +1306,8 @@ package body AWS.Client.HTTP_Utils is
 
             --  Create frames and send them
 
-            Stream := HTTP2.Stream.Create
-              (Connection.Socket,
-               Connection.H2_Stream_Id, Ctx.Settings.Initial_Window_Size);
+            Stream := Create_H2_Stream
+              (Connection, Ctx, Connection.H2_Stream_Id);
 
             Next_Stream_Id (Connection);
 
@@ -1741,9 +1762,8 @@ package body AWS.Client.HTTP_Utils is
 
             --  Create frames and send them
 
-            Stream := HTTP2.Stream.Create
-              (Connection.Socket,
-               Connection.H2_Stream_Id, Ctx.Settings.Initial_Window_Size);
+            Stream := Create_H2_Stream
+              (Connection, Ctx, Connection.H2_Stream_Id);
 
             Next_Stream_Id (Connection);
 

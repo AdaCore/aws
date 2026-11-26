@@ -30,6 +30,7 @@
 with Ada.Integer_Text_IO;
 with Ada.Text_IO;
 
+with AWS.HTTP2.Connection;
 with AWS.HTTP2.Frame.Continuation;
 with AWS.HTTP2.Frame.Data;
 with AWS.HTTP2.Frame.GoAway;
@@ -271,7 +272,7 @@ package body AWS.HTTP2.Frame is
       --  ignored (RFC 7540 4.1 and 5.5). Its size is still checked as its
       --  payload is read and discarded.
 
-      if Self.Length > Settings.Max_Frame_Size
+      if Self.Length > Settings.Max_Frame_Size (Connection.Local)
         or else (Fixed_Size /= 0 and then Self.Header.H.Length /= Fixed_Size)
       then
          return C_Frame_Size_Error;

@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                      Copyright (C) 2021, AdaCore                         --
+--                     Copyright (C) 2021-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -27,8 +27,6 @@
 --  covered by the  GNU Public License.                                     --
 ------------------------------------------------------------------------------
 
-limited with AWS.HTTP2.Connection;
-
 private with Ada.Containers.Indefinite_Vectors;
 private with Ada.Containers.Indefinite_Ordered_Maps;
 
@@ -42,11 +40,21 @@ package AWS.HTTP2.HPACK.Table is
       Value : String (1 .. V_Length);
    end record;
 
-   procedure Insert
-     (Self        : in out Object;
-      Settings    : not null access HTTP2.Connection.Object;
-      Name, Value : String);
-   --  Insert Name & Value pair into the dynamic table
+   Default_Size : constant := 4_096;
+   --  The initial maximum size of the dynamic table, the default value of
+   --  the SETTINGS_HEADER_TABLE_SIZE setting (RFC 7540 6.5.2).
+
+   procedure Insert (Self : in out Object; Name, Value : String);
+   --  Insert Name & Value pair into the dynamic table, the oldest entries are
+   --  evicted if needed to stay within the maximum size of the table (RFC
+   --  7541 4.4).
+
+   function Max_Size (Self : Object) return Natural;
+   --  Returns the maximum size of the dynamic table
+
+   procedure Set_Max_Size (Self : in out Object; Size : Natural);
+   --  Set the maximum size of the dynamic table, the oldest entries are
+   --  evicted if needed (RFC 7541 4.3).
 
    function Get_Name (Self : Object; Index : Positive) return String;
    --  Get Name at the given index in the table
@@ -55,11 +63,10 @@ package AWS.HTTP2.HPACK.Table is
    --  Get Name & Value pair at the given index in the table
 
    function Get_Name_Value_Index
-     (Self     : in out Object;
-      Settings : not null access HTTP2.Connection.Object;
-      Name     : String;
-      Value    : String := "";
-      Both     : out Boolean) return Natural;
+     (Self  : in out Object;
+      Name  : String;
+      Value : String := "";
+      Both  : out Boolean) return Natural;
    --  Get the index of the Name (and Value if specificed).
    --  Returns 0 if not found and adds Name to the internal table to search
    --  later. Both is set to true if the pair is found and False if only the
@@ -98,10 +105,14 @@ private
    end record;
 
    type Object is tagged record
-      Dynamic : Dynamic_Table;
+      Dynamic  : Dynamic_Table;
+      Max_Size : Natural := Default_Size;
    end record;
 
    function Size (Self : Object) return Natural is
      (Self.Dynamic.Size);
+
+   function Max_Size (Self : Object) return Natural is
+     (Self.Max_Size);
 
 end AWS.HTTP2.HPACK.Table;

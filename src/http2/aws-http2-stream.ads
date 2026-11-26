@@ -27,6 +27,7 @@
 --  covered by the  GNU Public License.                                     --
 ------------------------------------------------------------------------------
 
+with AWS.Default;
 with AWS.Net;
 limited with AWS.Server.Context;
 
@@ -75,13 +76,18 @@ package AWS.HTTP2.Stream is
    subtype Id is Stream_Id;
 
    function Create
-     (Sock        : not null Net.Socket_Access;
-      Identifier  : Id;
-      Window_Size : Natural;
-      Weight      : Byte_1 := Frame.Priority.Default_Weight) return Object
+     (Sock                : not null Net.Socket_Access;
+      Identifier          : Id;
+      Window_Size         : Natural;
+      Weight              : Byte_1 := Frame.Priority.Default_Weight;
+      Receive_Window_Size : Natural := Default.HTTP2_Initial_Window_Size)
+      return Object
      with Post => Create'Result.State = Idle
                   and then Create'Result.Is_Defined;
-   --  Create a stream object for the given connection
+   --  Create a stream object for the given connection. Window_Size is the
+   --  initial flow-control window for the data sent (from the peer
+   --  settings), Receive_Window_Size the one for the data received (from the
+   --  local settings sent to the peer).
 
    function State (Self : Object) return State_Kind
      with Pre => Self.Is_Defined;

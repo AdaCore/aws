@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2021-2024, AdaCore                     --
+--                     Copyright (C) 2021-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -308,7 +308,7 @@ package body AWS.HTTP2.HPACK is
                           else Get_Indexed_Name (Idx));
                Value : constant String := Get_String_Literal;
             begin
-               Table.Insert (Settings, Name, Value);
+               Table.Insert (Name, Value);
                AWS.Headers.Add (Headers, Name, Value);
             end;
 
@@ -324,7 +324,12 @@ package body AWS.HTTP2.HPACK is
 
             Idx := Get_Integer (5);
 
-            if Natural (Idx) > Settings.Header_Table_Size
+            --  The new size must not be above the size set in the local
+            --  settings sent to the peer and the update must be at the
+            --  beginning of the header block (RFC 7541 4.2 and 6.3).
+
+            if Idx > Stream_Element_Count
+                       (Settings.Header_Table_Size (Connection.Local))
               or else Data
             then
                --  This is a decoding error
@@ -332,7 +337,7 @@ package body AWS.HTTP2.HPACK is
                  Exception_Message
                    (C_Protocol_Error, "error dynamic table update");
             else
-               Settings.Set_Dynamic_Header_Table_Size (Natural (Idx));
+               Table.Set_Max_Size (Natural (Idx));
             end if;
 
          else
@@ -397,7 +402,7 @@ package body AWS.HTTP2.HPACK is
       procedure Send (Str : String);
       --  Record Str into result
 
-      procedure Send_Integer (I : Positive; Prefix : Bit8; N : Bit8);
+      procedure Send_Integer (I : Natural; Prefix : Bit8; N : Bit8);
       --  Encode integer I on N bits (RFC-7541 5.1) with Prefix
 
       ------------
@@ -449,7 +454,7 @@ package body AWS.HTTP2.HPACK is
       -- Send_Integer --
       ------------------
 
-      procedure Send_Integer (I : Positive; Prefix : Bit8; N : Bit8) is
+      procedure Send_Integer (I : Natural; Prefix : Bit8; N : Bit8) is
          Last : constant Byte_4 := 2 ** Natural (N);
          Mask : constant Byte_4 := Last - 1;
          V    : Byte_4 := Byte_4 (I);
@@ -479,6 +484,36 @@ package body AWS.HTTP2.HPACK is
       end Send_Integer;
 
    begin
+      --  The dynamic table used to encode is limited by the peer settings,
+      --  and not above its initial size as a larger size would have to be
+      --  accepted by the peer decoder. A change of the maximum size is
+      --  signaled at the beginning of the next header block. If the peer
+      --  has set a lower size in between, this lowest size must be signaled
+      --  first (RFC 7541 4.2 and 6.3).
+
+      declare
+         Lowest : constant Natural :=
+                    Natural'Min
+                      (Settings.Lowest_Peer_Header_Table_Size,
+                       HPACK.Table.Default_Size);
+         Limit  : constant Natural :=
+                    Natural'Min
+                      (Settings.Header_Table_Size (Connection.Peer),
+                       HPACK.Table.Default_Size);
+      begin
+         if Lowest < Table.Max_Size then
+            Send_Integer (Lowest, Prefix => 2#0010_0000#, N => 5);
+            Table.Set_Max_Size (Lowest);
+         end if;
+
+         if Limit /= Table.Max_Size then
+            Send_Integer (Limit, Prefix => 2#0010_0000#, N => 5);
+            Table.Set_Max_Size (Limit);
+         end if;
+
+         Settings.Reset_Lowest_Peer_Header_Table_Size;
+      end;
+
       for K in 1 .. List.Count loop
          declare
             Name  : constant String := List.Get_Name (K);
@@ -486,7 +521,7 @@ package body AWS.HTTP2.HPACK is
             Both  : Boolean := False;
             Index : constant Natural :=
                       Table.Get_Name_Value_Index
-                        (Settings, Name, Value, Both => Both);
+                        (Name, Value, Both => Both);
          begin
             if Index = 0 then
                Append (2#0100_0000#);
@@ -498,7 +533,7 @@ package body AWS.HTTP2.HPACK is
                   Send_Integer (Index, 2#1000_0000#, N => 7); -- RFC 7541 / 6.1
                else
                   Send_Integer (Index, 2#0100_0000#, N => 6); -- RFC 7541 / 6.2
-                  Table.Insert (Settings, Name, Value);
+                  Table.Insert (Name, Value);
                end if;
 
                --  If we have a value and the indexing above was only for the
