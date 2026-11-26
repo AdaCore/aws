@@ -115,7 +115,7 @@ package body AWS.HTTP2.HPACK.Table is
 
       else
          raise Protocol_Error with Exception_Message
-           (C_Protocol_Error,
+           (C_Compression_Error,
             "wrong name index" & Index'Img & " >"
             & Natural'Image (Static_Table_Size + Self.Dynamic.Length));
       end if;
@@ -136,7 +136,7 @@ package body AWS.HTTP2.HPACK.Table is
 
       else
          raise Protocol_Error with Exception_Message
-           (C_Protocol_Error,
+           (C_Compression_Error,
             "wrong name-value index" & Index'Img & " >"
             & Natural'Image (Static_Table_Size + Self.Dynamic.Length));
       end if;
