@@ -33,8 +33,6 @@
 with Ada.Characters.Handling;
 with Ada.Containers.Doubly_Linked_Lists;
 with Ada.Streams;
-with Ada.Strings.Fixed;
-with Ada.Strings.Maps.Constants;
 with Ada.Strings.Unbounded;
 
 with AWS.Attachments;
@@ -647,18 +645,38 @@ is
         (Headers : AWS.Headers.List;
          Error   : out HTTP2.Error_Codes)
       is
-         use Ada.Strings;
-         use Ada.Strings.Fixed;
-
          Header_Found : Boolean := False;
 
-         type Pseudo_Enum is (Method, Scheme, Path);
-         --  Pseudo headers have to be exactly one
+         type Pseudo_Enum is (Method, Scheme, Path, Authority);
+         --  The request pseudo headers, at most one of each (RFC 7540
+         --  8.1.2.3).
+
+         subtype Mandatory_Pseudo is Pseudo_Enum range Method .. Path;
+         --  The pseudo headers which must be present
 
          Has_Pseudo : array (Pseudo_Enum) of Boolean := [others => False];
 
          procedure Log_Error (Message : String);
          --  Writes message to the error log and set Error to C_Protocol_Error
+
+         function Valid_Name (Name : String) return Boolean is
+           (Name'Length > 0
+            and then (for all K in Name'Range =>
+                        Name (K) in '!' .. '@' | '[' .. '~'
+                        and then (Name (K) /= ':' or else K = Name'First)));
+         --  A field name must not contain the characters 16#00#-16#20#,
+         --  16#41#-16#5A# (upper case) and 16#7F#-16#FF#, a colon is only
+         --  allowed as the first character of a pseudo header (RFC 7540
+         --  8.1.2 and RFC 9113 8.2.1).
+
+         function Valid_Value (Value : String) return Boolean is
+           ((for all C of Value => C not in ASCII.NUL | ASCII.CR | ASCII.LF)
+            and then (Value'Length = 0
+                      or else (Value (Value'First) not in ' ' | ASCII.HT
+                               and then Value (Value'Last)
+                                          not in ' ' | ASCII.HT)));
+         --  A field value must not contain NUL, CR or LF characters (RFC
+         --  7540 10.3) nor start or end with a white space (RFC 9113 8.2.1)
 
          ---------------
          -- Log_Error --
@@ -692,7 +710,7 @@ is
                   end if;
 
                   if Header in Messages.Method_Token | Messages.Scheme_Token
-                             | Messages.Path2_Token
+                             | Messages.Path2_Token | ":authority"
                   then
                      declare
                         PH : constant Pseudo_Enum :=
@@ -713,7 +731,7 @@ is
                         end if;
                      end;
 
-                  elsif Header /= ":authority" then
+                  else
                      Log_Error ("unknown pseudo header " & Header);
                      return;
                   end if;
@@ -722,11 +740,20 @@ is
                   Header_Found := True;
                end if;
 
-               if Index (Header, Maps.Constants.Upper_Set) /= 0 then
-                  Log_Error ("no upper case allowed");
+               if not Valid_Name (Header) then
+                  Log_Error ("invalid header name " & Header);
                   return;
 
-               elsif Header = "connection" then
+               elsif not Valid_Value (Value) then
+                  Log_Error ("invalid value for header " & Header);
+                  return;
+
+               elsif Header in "connection" | "keep-alive" | "proxy-connection"
+                             | "transfer-encoding" | "upgrade"
+               then
+                  --  The connection specific headers are not allowed (RFC
+                  --  7540 8.1.2.2 and RFC 9113 8.2.2).
+
                   Log_Error ("no connection specific header allowed");
                   return;
 
@@ -740,14 +767,29 @@ is
 
          --  Check if mandatory pseudo headers are present
 
-         for PH in Has_Pseudo'Range loop
+         for PH in Mandatory_Pseudo loop
             if not Has_Pseudo (PH) then
                Log_Error
                  ("pseudo header :"
                   & Ada.Characters.Handling.To_Lower (PH'Img)
                   & " must exists");
+               return;
             end if;
          end loop;
+
+         --  The path must be an absolute path, or "*" for an OPTIONS
+         --  request (RFC 7540 8.1.2.3).
+
+         declare
+            Path   : constant String := Headers.Get (Messages.Path2_Token);
+            Method : constant String := Headers.Get (Messages.Method_Token);
+         begin
+            if Path (Path'First) /= '/'
+              and then (Path /= "*" or else Method /= "OPTIONS")
+            then
+               Log_Error ("invalid :path " & Path);
+            end if;
+         end;
       end Validate_Headers;
 
       Headers  : constant AWS.Headers.List := Stream.Headers;
