@@ -235,7 +235,13 @@ package body AWS.HTTP2.Message is
    begin
       O.Kind      := K_Response;
       O.Stream_Id := Stream_Id;
+      --  A HEAD request is answered without body. For a file the status
+      --  of the file is still evaluated (If-Modified-Since) below.
+
       O.Mode      := (if Status.Method (Request) = Status.HEAD
+                        and then Response.Mode (Answer)
+                                   not in Response.File | Response.File_Once
+                                        | Response.Stream
                       then Response.Header
                       else Response.Mode (Answer));
 
@@ -306,7 +312,15 @@ package body AWS.HTTP2.Message is
                      Messages.To_HTTP_Date (File_Time));
                end if;
 
-               if With_Body then
+               if F_Status = Changed
+                 and then Status.Method (Request) = Status.HEAD
+               then
+                  --  The content length of the answer to a HEAD request is
+                  --  the one of the GET request.
+
+                  Response.Set.Content_Length (Answer);
+
+               elsif With_Body then
                   Set_Body;
 
                   if Size /= Resources.Undefined_Length then

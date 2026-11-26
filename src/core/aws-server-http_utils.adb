@@ -182,11 +182,167 @@ package body AWS.Server.HTTP_Utils is
       function Status_Page (URI : String) return Response.Data;
       --  Handle status page
 
-      function Is_Ignored (Answer : Response.Data) return Boolean;
-      --  Returns True if the Answer is to be ignored based on If-Match or
-      --  If-Not-Match and ETag if any.
+      procedure Check_Preconditions (Answer : in out Response.Data);
+      --  Evaluate the If-Match and If-None-Match preconditions of a GET or
+      --  HEAD request with the ETag of the answer (RFC 9110 13.1.1, 13.1.2
+      --  and 13.2.2). Answer is replaced by a 412 or 304 answer if needed.
+      --  The preconditions of the other methods are not evaluated, the
+      --  method has been performed by the callback which must evaluate them.
 
       Admin_URI : constant String := CNF.Admin_URI (HTTP_Server.Properties);
+
+      -------------------------
+      -- Check_Preconditions --
+      -------------------------
+
+      procedure Check_Preconditions (Answer : in out Response.Data) is
+         use type Status.Request_Method;
+
+         function Match
+           (List : String; ETag : String; Weak : Boolean) return Boolean;
+         --  Returns True if one of the entity-tags of List matches ETag,
+         --  using the weak or strong comparison (RFC 9110 8.8.3.2). "*"
+         --  matches any representation.
+
+         function Not_Modified return Response.Data;
+         --  Returns a 304 answer with the headers of Answer which must be
+         --  kept (RFC 9110 15.4.5).
+
+         -----------
+         -- Match --
+         -----------
+
+         function Match
+           (List : String; ETag : String; Weak : Boolean) return Boolean
+         is
+            use Ada.Strings.Fixed;
+
+            E_Weak : constant Boolean := Head (ETag, 2) = "W/";
+            Opaque : constant String :=
+                       (if E_Weak
+                        then ETag (ETag'First + 2 .. ETag'Last)
+                        else ETag);
+            K      : Positive := List'First;
+            Q      : Natural;
+            W      : Boolean;
+         begin
+            if Trim (List, Both) = "*" then
+               return True;
+            end if;
+
+            loop
+               --  Skip the separators, the entity-tags can contain commas so
+               --  each one is read up to its closing double quote.
+
+               while K <= List'Last
+                 and then List (K) in ' ' | ASCII.HT | ','
+               loop
+                  K := K + 1;
+               end loop;
+
+               exit when K > List'Last;
+
+               W := K + 1 <= List'Last and then List (K .. K + 1) = "W/";
+
+               if W then
+                  K := K + 2;
+               end if;
+
+               if K > List'Last or else List (K) /= '"' then
+                  --  Not a valid entity-tag
+                  return False;
+               end if;
+
+               Q := Index (List (K + 1 .. List'Last), """");
+
+               if Q = 0 then
+                  return False;
+               end if;
+
+               if Opaque /= ""
+                 and then List (K .. Q) = Opaque
+                 and then (Weak or else not (W or else E_Weak))
+               then
+                  return True;
+               end if;
+
+               K := Q + 1;
+            end loop;
+
+            return False;
+         end Match;
+
+         ------------------
+         -- Not_Modified --
+         ------------------
+
+         function Not_Modified return Response.Data is
+
+            function Is_Kept (Name : String) return Boolean;
+            --  Returns True if the header Name must be kept
+
+            -------------
+            -- Is_Kept --
+            -------------
+
+            function Is_Kept (Name : String) return Boolean is
+               use Characters.Handling;
+               N : constant String := To_Lower (Name);
+            begin
+               return N = To_Lower (Messages.ETag_Token)
+                 or else N = To_Lower (Messages.Cache_Control_Token)
+                 or else N = To_Lower (Messages.Content_Location_Token)
+                 or else N = To_Lower (Messages.Expires_Token)
+                 or else N = To_Lower (Messages.Vary_Token);
+            end Is_Kept;
+
+            List : constant Headers.List := Response.Header (Answer);
+         begin
+            return Result : Response.Data :=
+              Response.Acknowledge (Messages.S304)
+            do
+               for K in 1 .. List.Count loop
+                  declare
+                     Name : constant String := List.Get_Name (K);
+                  begin
+                     if Is_Kept (Name) then
+                        Response.Set.Add_Header
+                          (Result, Name, List.Get_Value (K));
+                     end if;
+                  end;
+               end loop;
+            end return;
+         end Not_Modified;
+
+         H    : constant Headers.List := Status.Header (C_Stat);
+         ETag : constant String :=
+                  Response.Header (Answer, Messages.ETag_Token);
+
+      begin
+         --  The preconditions are ignored if the answer is not successful
+         --  (RFC 9110 13.2.1).
+
+         if Status.Method (C_Stat) not in Status.GET | Status.HEAD
+           or else Response.Status_Code (Answer) not in Messages.Success
+         then
+            return;
+         end if;
+
+         if H.Exist (Messages.If_Match_Token)
+           and then not Match
+                          (H.Get_Values (Messages.If_Match_Token), ETag,
+                           Weak => False)
+         then
+            Answer := Response.Acknowledge (Messages.S412);
+
+         elsif H.Exist (Messages.If_None_Match_Token)
+           and then Match
+                      (H.Get_Values (Messages.If_None_Match_Token), ETag,
+                       Weak => True)
+         then
+            Answer := Not_Modified;
+         end if;
+      end Check_Preconditions;
 
       --------------------
       -- Create_Session --
@@ -202,37 +358,6 @@ package body AWS.Server.HTTP_Utils is
             Status.Set.Session (C_Stat);
          end if;
       end Create_Session;
-
-      ----------------
-      -- Is_Ignored --
-      ----------------
-
-      function Is_Ignored (Answer : Response.Data) return Boolean is
-      begin
-         if Response.Has_Header (Answer, Messages.ETag_Token) then
-            declare
-               ETag : constant String :=
-                        Response.Header (Answer, Messages.ETag_Token);
-               H    : constant Headers.List := Status.Header (C_Stat);
-            begin
-               --  The request must be ignored if the header If_Match is
-               --  found and the ETag does not correspond or if the header
-               --  If-None-Match is found and the ETag correspond.
-
-               return (H.Exist (Messages.If_Match_Token)
-                       and then Strings.Fixed.Index
-                         (H.Get_Values (Messages.If_Match_Token), ETag) = 0)
-                 or else
-                   (H.Exist (Messages.If_None_Match_Token)
-                    and then Strings.Fixed.Index
-                      (H.Get_Values (Messages.If_None_Match_Token),
-                       ETag) /= 0);
-            end;
-
-         else
-            return False;
-         end if;
-      end Is_Ignored;
 
       -----------------
       -- Status_Page --
@@ -437,12 +562,10 @@ package body AWS.Server.HTTP_Utils is
                  (Answer, Messages.Upgrade_Token, Messages.H2C_Token);
             end if;
 
-            --  Then check if the answer is to be ignored as per
-            --  If-Match/If-None-Match and ETag values.
+            --  Then check the If-Match/If-None-Match preconditions with the
+            --  ETag of the answer.
 
-            if Is_Ignored (Answer) then
-               Answer := Response.Acknowledge (Messages.S304);
-            end if;
+            Check_Preconditions (Answer);
          end;
 
          AWS.Status.Set.Delete_Idle_Session (C_Stat);
@@ -1628,16 +1751,30 @@ package body AWS.Server.HTTP_Utils is
                  Time - Duration (Time_Zones.UTC_Time_Offset (Time)) * 60;
             end;
 
-            if Utils.Is_Valid_HTTP_Date (Status.If_Modified_Since (C_Stat))
-              and then
-                Messages.To_HTTP_Date (File_Time)
-              = Status.If_Modified_Since (C_Stat)
-              --  Equal used here see [RFC 2616 - 14.25]
-            then
-               F_Status := Up_To_Date;
-            else
-               F_Status := Changed;
-            end if;
+            --  If-Modified-Since is only evaluated for a GET or HEAD request
+            --  without If-None-Match. The file is not modified if its
+            --  modification date, with the precision of an HTTP-date, is
+            --  earlier or equal to the date (RFC 9110 13.1.3).
+
+            declare
+               use type Ada.Calendar.Time;
+               use type Status.Request_Method;
+               Date : constant String := Status.If_Modified_Since (C_Stat);
+            begin
+               if Status.Method (C_Stat) in Status.GET | Status.HEAD
+                 and then not Headers.Exist
+                                (Status.Header (C_Stat),
+                                 Messages.If_None_Match_Token)
+                 and then Utils.Is_Valid_HTTP_Date (Date)
+                 and then Messages.To_Time
+                            (Messages.To_HTTP_Date (File_Time))
+                          <= Messages.To_Time (Date)
+               then
+                  F_Status := Up_To_Date;
+               else
+                  F_Status := Changed;
+               end if;
+            end;
 
          else
             F_Status := Not_Found;
@@ -2065,17 +2202,22 @@ package body AWS.Server.HTTP_Utils is
 
          Set_General_Header (Status_Code);
 
-         Headers.Add
-           (Table => H_List,
-            Name  => Messages.Content_Type_Token,
-            Value => Response.Content_Type (Answer));
+         --  There is no content. A 1xx, 204 or 304 answer has no content in
+         --  any case, the Content-Length header must not be sent as it would
+         --  not be the length of the representation (RFC 9110 8.6 and
+         --  15.4.5).
 
-         --  There is no content
+         if Messages.With_Body (Status_Code) then
+            Headers.Add
+              (Table => H_List,
+               Name  => Messages.Content_Type_Token,
+               Value => Response.Content_Type (Answer));
 
-         Headers.Add
-           (Table => H_List,
-            Name  => Messages.Content_Length_Token,
-            Value => Utils.Image (Stream_Element_Offset'(0)));
+            Headers.Add
+              (Table => H_List,
+               Name  => Messages.Content_Length_Token,
+               Value => Utils.Image (Stream_Element_Offset'(0)));
+         end if;
 
          --  Send Cache-Control, Location, WWW-Authenticate and others
          --  user defined header lines.

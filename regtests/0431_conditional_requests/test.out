@@ -1,0 +1,40 @@
+HTTP/1.1
+  /etag
+   If-None-Match same: 304 [ETag: "v1"] [Cache-Control: max-age=60] [Vary: Accept]
+   If-None-Match other: 200 "content"
+   If-None-Match list: 304 [ETag: "v1"] [Cache-Control: max-age=60] [Vary: Accept]
+   If-None-Match any: 304 [ETag: "v1"] [Cache-Control: max-age=60] [Vary: Accept]
+   If-None-Match weak: 304 [ETag: "v1"] [Cache-Control: max-age=60] [Vary: Accept]
+   If-None-Match HEAD: 304 [ETag: "v1"] [Cache-Control: max-age=60] [Vary: Accept]
+   If-None-Match POST: 200 "content"
+   If-Match same: 200 "content"
+   If-Match other: 412
+   If-Match weak: 412
+   If-Match any: 200 "content"
+   If-Match POST: 200 "content"
+  /file
+   If-Modified-Since last modification: 304
+   If-Modified-Since earlier date: 200 "file content"
+   If-Modified-Since with If-None-Match: 200 "file content"
+   If-Modified-Since HEAD: 304
+   If-Modified-Since POST: 200 "file content"
+HTTP/2
+  /etag
+   If-None-Match same: 304 [ETag: "v1"] [Cache-Control: max-age=60] [Vary: Accept]
+   If-None-Match other: 200 "content"
+   If-None-Match list: 304 [ETag: "v1"] [Cache-Control: max-age=60] [Vary: Accept]
+   If-None-Match any: 304 [ETag: "v1"] [Cache-Control: max-age=60] [Vary: Accept]
+   If-None-Match weak: 304 [ETag: "v1"] [Cache-Control: max-age=60] [Vary: Accept]
+   If-None-Match HEAD: 304 [ETag: "v1"] [Cache-Control: max-age=60] [Vary: Accept]
+   If-None-Match POST: 200 "content"
+   If-Match same: 200 "content"
+   If-Match other: 412
+   If-Match weak: 412
+   If-Match any: 200 "content"
+   If-Match POST: 200 "content"
+  /file
+   If-Modified-Since last modification: 304
+   If-Modified-Since earlier date: 200 "file content"
+   If-Modified-Since with If-None-Match: 200 "file content"
+   If-Modified-Since HEAD: 304
+   If-Modified-Since POST: 200 "file content"
