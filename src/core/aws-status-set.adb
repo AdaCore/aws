@@ -421,6 +421,16 @@ package body AWS.Status.Set is
    end Headers;
 
    ----------------
+   -- Is_Chunked --
+   ----------------
+
+   function Is_Chunked (D : Data) return Boolean is
+   begin
+      return Messages.Is_Chunked
+        (AWS.Headers.Get_Values (D.Header, Messages.Transfer_Encoding_Token));
+   end Is_Chunked;
+
+   ----------------
    -- Keep_Alive --
    ----------------
 
@@ -571,10 +581,8 @@ package body AWS.Status.Set is
             Check_Size;
          end Read_Chunk;
 
-         TE : constant String  :=
-                AWS.Headers.Get (D.Header, Messages.Transfer_Encoding_Token);
       begin
-         if TE = "chunked" then
+         if Is_Chunked (D) then
             --  A chuncked message is written on the stream as list of data
             --  chunk. Each chunk has the following format:
             --
@@ -884,6 +892,13 @@ package body AWS.Status.Set is
         (D.Header, Messages.Sec_WebSocket_Key1_Token)
       then
          D.Content_Length := 8;
+      end if;
+
+      --  The Transfer-Encoding header overrides the Content-Length header
+      --  (RFC 9112 6.3).
+
+      if AWS.Headers.Exist (D.Header, Messages.Transfer_Encoding_Token) then
+         D.Content_Length := 0;
       end if;
 
       D.SOAP_Action := AWS.Headers.Exist (D.Header, Messages.SOAPAction_Token);

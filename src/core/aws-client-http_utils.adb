@@ -836,7 +836,9 @@ package body AWS.Client.HTTP_Utils is
 
       declare
          TE     : constant String  :=
-                    Response.Header (Result, Messages.Transfer_Encoding_Token);
+                    AWS.Headers.Get_Values
+                      (Response.Header (Result),
+                       Messages.Transfer_Encoding_Token);
          CT_Len : constant Response.Content_Length_Type :=
                     Response.Content_Length (Result);
       begin
@@ -852,7 +854,7 @@ package body AWS.Client.HTTP_Utils is
             Connection.Transfer := Content_Length;
             Connection.Length   := 0;
 
-         elsif TE = "chunked" then
+         elsif Messages.Is_Chunked (TE) then
 
             --  A chuncked message is written on the stream as list of data
             --  chunk. Each chunk has the following format:
@@ -869,7 +871,12 @@ package body AWS.Client.HTTP_Utils is
             Connection.Transfer := Chunked;
             Connection.Length   := 0;
 
-         elsif CT_Len = Response.Undefined_Length then
+         elsif TE /= "" or else CT_Len = Response.Undefined_Length then
+            --  Without a length, or if the chunked transfer coding is not
+            --  the final coding, the body is read until the connection is
+            --  closed by the server (RFC 9112 6.3). A Transfer-Encoding
+            --  header overrides the Content-Length header.
+
             Connection.Transfer := Until_Close;
 
          else

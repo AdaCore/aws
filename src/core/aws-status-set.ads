@@ -204,6 +204,10 @@ package AWS.Status.Set is
 
    procedure Protocol (D : in out Data; State : Protocol_State);
 
+   function Is_Chunked (D : Data) return Boolean;
+   --  Returns True if the chunked transfer coding is the final coding of the
+   --  Transfer-Encoding header(s) of the request (RFC 9112 6.1).
+
    procedure Update_Data_From_Header (D : in out Data);
    --  Update some Data fields from the internal Data header container.
    --  The Update_Data_From_Header should be called after the complete

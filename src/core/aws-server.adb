@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2024, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -301,7 +301,7 @@ package body AWS.Server is
       if not Status.Is_Body_Uploaded (TA.Stat.all)
         and then
           (Status.Content_Length (TA.Stat.all) > 0
-           or else Status.Transfer_Encoding (TA.Stat.all) = "chunked")
+           or else Status.Set.Is_Chunked (TA.Stat.all))
       then
          HTTP_Utils.Get_Message_Data
            (TA.Server.all, TA.Line, TA.Stat.all, TA.Expect_100);

@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2024, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -27,7 +27,10 @@
 --  covered by the  GNU Public License.                                     --
 ------------------------------------------------------------------------------
 
+with Ada.Characters.Handling;
 with Ada.Directories;
+with Ada.Strings.Fixed;
+with Ada.Strings.Maps;
 
 with AWS.Headers.Values;
 with AWS.Utils;
@@ -370,6 +373,26 @@ package body AWS.Messages is
       return Img (Img'First + 1 .. Img'Last);
    end Image;
 
+   ----------------
+   -- Is_Chunked --
+   ----------------
+
+   function Is_Chunked (Transfer_Encoding : String) return Boolean is
+      use Ada.Strings;
+      use Ada.Strings.Fixed;
+      use Ada.Strings.Maps;
+
+      OWS  : constant Character_Set := To_Set (' ' & ASCII.HT);
+      Sep  : constant Natural := Index (Transfer_Encoding, ",", Backward);
+      Last : constant String :=
+               Trim
+                 (Transfer_Encoding
+                    ((if Sep = 0 then Transfer_Encoding'First else Sep + 1)
+                     .. Transfer_Encoding'Last),
+                  OWS, OWS);
+   begin
+      return Characters.Handling.To_Lower (Last) = "chunked";
+   end Is_Chunked;
    -------------------
    -- Last_Modified --
    -------------------

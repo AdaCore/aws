@@ -32,6 +32,7 @@
 
 with Ada.Exceptions;
 
+with AWS.Headers;
 with AWS.HTTP2.Frame.GoAway;
 with AWS.Log;
 with AWS.Messages;
@@ -212,10 +213,34 @@ begin
                              Keep_Alive_Close_Limit,
                Will_Close => Will_Close);
 
+            --  Check that the transfer codings of the body can be handled,
+            --  otherwise its length cannot be determined (RFC 9112 6.1 and
+            --  6.3).
+
+            Error_Answer := Transfer_Encoding_Error (Request);
+
+            if Response.Mode (Error_Answer) /= Response.No_Data then
+               Will_Close := True;
+               raise Expectation_Failed;
+            end if;
+
+            --  A request with both a Transfer-Encoding and a Content-Length
+            --  header might be an attempt to smuggle a request. The body is
+            --  read with the chunked transfer coding and the connection is
+            --  closed after the answer (RFC 9112 6.3).
+
+            if AWS.Status.Set.Is_Chunked (Request)
+              and then AWS.Headers.Exist
+                         (AWS.Status.Header (Request),
+                          Messages.Content_Length_Token)
+            then
+               Will_Close := True;
+            end if;
+
             --  Is there something to read ?
 
             if AWS.Status.Content_Length (Request) = 0
-              and then AWS.Status.Transfer_Encoding (Request) /= "chunked"
+              and then not AWS.Status.Set.Is_Chunked (Request)
             then
                LA.Server.Slots.Mark_Phase (LA.Line, Server_Processing);
 

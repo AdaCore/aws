@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2005-2021, AdaCore                     --
+--                     Copyright (C) 2005-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -92,6 +92,13 @@ package AWS.Server.HTTP_Utils is
    --  Splits path from query string if exists.
    --  If query part does not exist then Path_Last := Path'Last and
    --  Query_First := Path'Last + 1.
+
+   function Transfer_Encoding_Error
+     (C_Stat : AWS.Status.Data) return Response.Data;
+   --  Returns an error answer if the Transfer-Encoding header(s) of the
+   --  request cannot be handled, the length of the message body cannot then
+   --  be determined and the connection must be closed after the answer (RFC
+   --  9112 6.1 and 6.3). Returns an answer with the No_Data mode otherwise.
 
    procedure Send
      (Answer       : in out Response.Data;

@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2024, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -378,6 +378,12 @@ package AWS.Messages is
    --  As above but only with the values : <code> <reason>
 
    function Transfer_Encoding (Encoding : String) return String with Inline;
+
+   function Is_Chunked (Transfer_Encoding : String) return Boolean;
+   --  Returns True if the chunked transfer coding is the final coding of the
+   --  Transfer-Encoding header value, the list of the transfer codings
+   --  applied to the message body (RFC 9112 6.1). The coding names are
+   --  case-insensitive.
 
    function User_Agent (Name : String) return String with Inline;
 

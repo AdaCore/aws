@@ -2541,4 +2541,116 @@ package body AWS.Server.HTTP_Utils is
       end if;
    end Split_Path;
 
+   -----------------------------
+   -- Transfer_Encoding_Error --
+   -----------------------------
+
+   function Transfer_Encoding_Error
+     (C_Stat : AWS.Status.Data) return Response.Data
+   is
+      use Ada.Strings.Fixed;
+      use Ada.Strings.Maps;
+
+      function Error
+        (Code : Messages.Status_Code; Message : String) return Response.Data
+      is
+        (Response.Build
+           (Status_Code  => Code,
+            Content_Type => MIME.Text_Plain,
+            Message_Body => Message));
+
+      List    : constant Headers.List := Status.Header (C_Stat);
+      Values  : constant String :=
+                  List.Get_Values (Messages.Transfer_Encoding_Token);
+      OWS     : constant Character_Set := To_Set (' ' & ASCII.HT);
+      First   : Positive := Values'First;
+      Sep     : Natural;
+      Codings : Natural := 0;
+      --  Number of transfer codings
+      Chunked : Natural := 0;
+      --  Number of chunked transfer codings
+      Final   : Boolean := False;
+      --  Set if the last transfer coding is chunked
+
+   begin
+      if not List.Exist (Messages.Transfer_Encoding_Token) then
+         return Answer : Response.Data do
+            Response.Set.Mode (Answer, Response.No_Data);
+         end return;
+      end if;
+
+      --  A Transfer-Encoding header in an HTTP/1.0 message makes its framing
+      --  faulty (RFC 9112 6.1).
+
+      if Status.HTTP_Version (C_Stat) = HTTP_10 then
+         return Error
+           (Messages.S400, "Transfer-Encoding is not supported in HTTP/1.0");
+      end if;
+
+      --  Parse the list of transfer codings, the empty elements are ignored
+      --  (RFC 9110 5.6.1) and the transfer coding parameters are skipped.
+
+      loop
+         Sep := Index (Values (First .. Values'Last), ",");
+
+         declare
+            Item  : constant String :=
+                      Trim
+                        (Values
+                           (First
+                            .. (if Sep = 0 then Values'Last else Sep - 1)),
+                         OWS, OWS);
+            Param : constant Natural := Index (Item, ";");
+            Name  : constant String :=
+                      Characters.Handling.To_Lower
+                        (Trim
+                           ((if Param = 0
+                             then Item
+                             else Item (Item'First .. Param - 1)),
+                            OWS, OWS));
+         begin
+            if Name /= "" then
+               Codings := Codings + 1;
+               Final := Name = "chunked";
+
+               if Final then
+                  Chunked := Chunked + 1;
+               end if;
+            end if;
+         end;
+
+         exit when Sep = 0;
+
+         First := Sep + 1;
+      end loop;
+
+      if not Final then
+         --  The chunked transfer coding must be the final coding, otherwise
+         --  the length of the message body cannot be determined (RFC 9112
+         --  6.3).
+
+         return Error
+           (Messages.S400, "chunked must be the final transfer coding");
+
+      elsif Chunked > 1 then
+         --  The chunked transfer coding must not be applied more than once
+         --  (RFC 9112 7).
+
+         return Error
+           (Messages.S400, "chunked transfer coding applied more than once");
+
+      elsif Codings > 1 then
+         --  The transfer codings other than chunked are not supported (RFC
+         --  9112 6.1).
+
+         return Error
+           (Messages.S501, "transfer coding not implemented: " & Values);
+
+      else
+         return Answer : Response.Data do
+            Response.Set.Mode (Answer, Response.No_Data);
+         end return;
+      end if;
+   end Transfer_Encoding_Error;
+
 end AWS.Server.HTTP_Utils;
