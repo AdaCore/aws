@@ -974,49 +974,81 @@ begin
          if not Deferred_Messages.Is_Empty and then not Has_Pending_Data then
             LA.Server.Slots.Mark_Phase (LA.Line, Server_Response);
 
+            --  All the deferred messages are processed in turn. A message
+            --  whose stream has no flow-control window must not prevent the
+            --  messages of the other streams from being sent: the streams on
+            --  the same connection must not interfere with each other (RFC
+            --  7540 5.2). The processing is stopped once some DATA frames
+            --  have been created as the flow-control windows are only
+            --  updated when they are sent (see above). The messages still
+            --  having frames to send are then moved at the end of the list,
+            --  so that the streams are served in turn.
+
             declare
-               M  : HTTP2.Message.Object := Deferred_Messages.First_Element;
-               SM : constant HTTP2.Stream.Set.Maps.Reference_Type :=
-                      S.Reference (M.Stream_Id);
+               Processed    : HTTP2.Message.List.Object;
+               Data_Created : Boolean := False;
             begin
-               --  The frames are created even if there is no flow-control
-               --  window: To_Frames only creates the DATA frames allowed by
-               --  the window, the other frames are not subject to flow
-               --  control (RFC 7540 6.9).
+               while not Data_Created
+                 and then not Deferred_Messages.Is_Empty
+               loop
+                  declare
+                     M      : HTTP2.Message.Object :=
+                                Deferred_Messages.First_Element;
+                     SM     : constant HTTP2.Stream.Set.Maps.Reference_Type :=
+                                S.Reference (M.Stream_Id);
+                     Frames : HTTP2.Frame.List.Object;
+                  begin
+                     Deferred_Messages.Delete_First;
 
-               Deferred_Messages.Delete_First;
+                     --  The frames are created even if there is no
+                     --  flow-control window: To_Frames only creates the
+                     --  DATA frames allowed by the windows, the other frames
+                     --  are not subject to flow control (RFC 7540 6.9).
 
-               --  Sends as much frame as possible that conform with the
-               --  current flow control window limit.
+                     Frames := M.To_Frames (Ctx, SM);
 
-               Answers.Append (M.To_Frames (Ctx, SM));
+                     for F of Frames loop
+                        if F.Kind = K_Data then
+                           Data_Created := True;
+                        end if;
+                     end loop;
 
-               --  If some more data are available, register back the
-               --  message to send corresponding remaining data frames.
+                     Answers.Append (Frames);
 
-               if M.More_Frames then
-                  Deferred_Messages.Prepend (M);
-               else
-                  --  The upload has been rejected while the client is
-                  --  still sending the body. Reset the stream once the
-                  --  response is sent to stop the upload (RFC 7540 8.1).
+                     --  If some more data are available, register back the
+                     --  message to send corresponding remaining data frames.
 
-                  if SM.Upload_State = HTTP2.Stream.Upload_Rejected
-                    and then SM.State in HTTP2.Stream.Open
-                                       | HTTP2.Stream.Half_Closed_Local
-                  then
-                     Answers.Append
-                       (HTTP2.Frame.RST_Stream.Create
-                          (Error     => HTTP2.C_No_Error,
-                           Stream_Id => M.Stream_Id));
-                  end if;
+                     if M.More_Frames then
+                        Processed.Append (M);
 
-                  if not Response.Keep_Alive (SM.Response.all) then
-                     Will_Close := True;
-                  end if;
+                     else
+                        --  The upload has been rejected while the client is
+                        --  still sending the body. Reset the stream once the
+                        --  response is sent to stop the upload (RFC 7540
+                        --  8.1).
 
-                  Stream_Opened := @ - 1;
-               end if;
+                        if SM.Upload_State = HTTP2.Stream.Upload_Rejected
+                          and then SM.State in HTTP2.Stream.Open
+                                             | HTTP2.Stream.Half_Closed_Local
+                        then
+                           Answers.Append
+                             (HTTP2.Frame.RST_Stream.Create
+                                (Error     => HTTP2.C_No_Error,
+                                 Stream_Id => M.Stream_Id));
+                        end if;
+
+                        if not Response.Keep_Alive (SM.Response.all) then
+                           Will_Close := True;
+                        end if;
+
+                        Stream_Opened := @ - 1;
+                     end if;
+                  end;
+               end loop;
+
+               for M of Processed loop
+                  Deferred_Messages.Append (M);
+               end loop;
             end;
          end if;
 
