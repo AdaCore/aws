@@ -378,6 +378,21 @@ package body AWS.Status.Set is
       end if;
    end Delete_Idle_Session;
 
+   ----------------
+   -- Flush_Body --
+   ----------------
+
+   procedure Flush_Body (D : in out Data) is
+   begin
+      if D.Binary_Data /= null
+        and then D.Binary_Data.all
+                   in Resources.Streams.Memory.ZLib.Stream_Type'Class
+      then
+         Resources.Streams.Memory.ZLib.Stream_Type
+           (D.Binary_Data.all).Flush;
+      end if;
+   end Flush_Body;
+
    ----------
    -- Free --
    ----------
@@ -604,6 +619,12 @@ package body AWS.Status.Set is
 
       if Boundary = "" then
          Read_Whole_Body;
+
+         --  The whole body has been received, complete the decoding while
+         --  the upload size limit is checked (all the decoded data must be
+         --  checked against the limit, RFC 9110 15.5.14).
+
+         Flush_Body (D);
 
       else
          begin

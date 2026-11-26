@@ -77,6 +77,12 @@ package body AWS.HTTP2.Stream is
          Frame.Data.Object (F).Append (Status);
       end loop;
 
+      --  The whole body has been received, complete the decoding while the
+      --  upload size limit is checked (all the decoded data must be checked
+      --  against the limit, RFC 9110 15.5.14).
+
+      AWS.Status.Set.Flush_Body (Status);
+
       AWS.Status.Set.Uploaded (Status);
    end Append_Body;
 

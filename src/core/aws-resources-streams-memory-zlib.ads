@@ -87,6 +87,11 @@ package AWS.Resources.Streams.Memory.ZLib is
    --  each block of compressed/decompressed data, the data are not processed
    --  further once it is exceeded.
 
+   procedure Flush (Resource : in out Stream_Type);
+   --  Complete the compression/decompression, the remaining data are stored
+   --  into the memory stream. The size limit, if set, is checked on these
+   --  data too. This is done automatically by Read and Size if needed.
+
    overriding procedure Read
      (Resource : in out Stream_Type;
       Buffer   : out Stream_Element_Array;

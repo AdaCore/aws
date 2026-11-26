@@ -87,6 +87,13 @@ package AWS.Status.Set is
    --  set to Resources.Undefined_Length means no limit. Nothing is done if
    --  the message body is not compressed.
 
+   procedure Flush_Body (D : in out Data);
+   --  Complete the decoding of a compressed message body (Content-Encoding
+   --  gzip), to be called once the whole body has been appended. The limit
+   --  set by Decoded_Size_Limit is checked on the remaining decoded data,
+   --  Upload_Size_Limit_Error is raised if exceeded. Nothing is done if the
+   --  message body is not compressed.
+
    procedure Keep_Alive (D : in out Data; Flag : Boolean) with
      Post => Status.Keep_Alive (D) = Flag;
    --  Set the Keep-Alive flag for the current HTTP connection
