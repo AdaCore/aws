@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2024, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -494,9 +494,14 @@ private
    type Line_Set_Access is access Line_Set;
 
    type HTTP2_Context is record
-      Tab_Enc  : aliased HTTP2.HPACK.Table.Object;
-      Tab_Dec  : aliased HTTP2.HPACK.Table.Object;
-      Settings : aliased HTTP2.Connection.Object;
+      Tab_Enc        : aliased HTTP2.HPACK.Table.Object;
+      Tab_Dec        : aliased HTTP2.HPACK.Table.Object;
+      Settings       : aliased HTTP2.Connection.Object;
+      Last_Stream_Id : HTTP2.Stream_Id := 0;
+      --  Highest stream id opened by the client. The stream ids must be
+      --  increasing on the whole connection (RFC 7540 5.1.1), the context
+      --  is kept when the connection is given back to the acceptor while
+      --  waiting for the next request.
    end record;
 
    package HTTP2_Context_References is new GNATCOLL.Refcount.Shared_Pointers

@@ -118,9 +118,11 @@ package AWS.HTTP2.Stream is
      with Post => (if Is_Message_Ready'Result then Self.State >= Open);
    --  Returns True if a message is ready on this stream
 
-   procedure Append_Body (Self : Object; Status : in out AWS.Status.Data)
+   procedure Append_Body
+     (Self : in out Object; Status : in out AWS.Status.Data)
      with Pre => Self.Is_Defined and then Self.Is_Message_Ready;
-   --  Append body to Status from stream's data frames
+   --  Append body to Status from stream's data frames, the data frames are
+   --  then released.
 
    procedure Append_Body (Self : Object; Response : in out AWS.Response.Data)
      with Pre => Self.Is_Defined; --  and then Self.Is_Message_Ready;
@@ -180,6 +182,17 @@ package AWS.HTTP2.Stream is
      with Pre => Self.Is_Defined;
    --  Returns error detail
 
+   procedure Release (Self : in out Object)
+     with Pre  => Self.Is_Defined,
+          Post => Self.Is_Released;
+   --  Release the resources used by the stream (headers, body, status and
+   --  response). The stream state is kept, this is used for a stream which
+   --  is closed and whose response has been sent.
+
+   function Is_Released (Self : Object) return Boolean
+     with Pre => Self.Is_Defined;
+   --  Returns True if Release has been called for the stream
+
    function Headers_Too_Large (Self : Object) return Boolean
      with Pre => Self.Is_Defined;
    --  Returns True if a header list received is larger than the local
@@ -218,6 +231,8 @@ private
       --  frames payload.
       Headers_Too_Large   : Boolean              := False;
       --  Set when a header list larger than the limit has been received
+      Released            : Boolean              := False;
+      --  Set when the stream resources have been released
       --  Set when a HEADERS frame with END_STREAM has been sent, the stream
       --  local side is closed at the end of its header block.
       --  Set when receiving a header block after the first one
@@ -265,6 +280,9 @@ private
 
    function Headers_Too_Large (Self : Object) return Boolean is
      (Self.Headers_Too_Large);
+
+   function Is_Released (Self : Object) return Boolean is
+     (Self.Released);
 
    function Content_Length (Self : Object) return Content_Length_Type is
      (Self.Content_Length);

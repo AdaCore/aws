@@ -31,7 +31,7 @@
 --  responses and incoming requests are parsed/formated here.
 
 with Ada.Characters.Handling;
-with Ada.Containers;
+with Ada.Containers.Doubly_Linked_Lists;
 with Ada.Streams;
 with Ada.Strings.Fixed;
 with Ada.Strings.Maps.Constants;
@@ -107,7 +107,7 @@ is
    --  calling the user's callback. For example the upload size limit has
    --  been exceeded while storing the body (413).
 
-   procedure Handle_Body (Stream : HTTP2.Stream.Object);
+   procedure Handle_Body (Stream : in out HTTP2.Stream.Object);
 
    procedure Queue_Settings_Frame;
    --  Queue server settings frame (default configuration)
@@ -145,11 +145,6 @@ is
    Answers    : HTTP2.Frame.List.Object;
    --  Set of frames to be sent
 
-   Last_SID   : HTTP2.Stream.Id := 0;
-   --  Highest stream id opened by the client and that might have been
-   --  processed. It is sent in GOAWAY frames (RFC 7540 6.8), including when
-   --  the connection is terminated on an exception.
-
    Error_Answer : Response.Data;
    Request      : AWS.Status.Data renames LA.Stat.all;
 
@@ -183,6 +178,13 @@ is
    end Create_H2_Reference;
 
    H2_Ref : constant H2CR.Ref := Create_H2_Reference;
+
+   Last_SID : HTTP2.Stream.Id renames H2_Ref.Unchecked_Get.Last_Stream_Id;
+   --  Highest stream id opened by the client and that might have been
+   --  processed. It is sent in GOAWAY frames (RFC 7540 6.8), including when
+   --  the connection is terminated on an exception. It is kept in the
+   --  connection context as the stream ids must be increasing on the whole
+   --  connection (RFC 7540 5.1.1).
 
    --------------------------
    -- Create_HTTP2_Context --
@@ -228,7 +230,7 @@ is
    -- Handle_Body --
    -----------------
 
-   procedure Handle_Body (Stream : HTTP2.Stream.Object) is
+   procedure Handle_Body (Stream : in out HTTP2.Stream.Object) is
 
       Status : AWS.Status.Data renames Stream.Status.all;
 
@@ -959,17 +961,103 @@ begin
                              (HTTP2.Connection.Local));
       --  The number of streams the client can open is limited by the server
       --  settings (RFC 7540 5.1.2 and 6.5.2).
-      Stream_Opened : Containers.Count_Type := 0;
+
       In_Header     : Boolean := False;
       --  Need to avoid unknown extension frame in the middle of a header block
       --  (RFC 7450, 5.5).
+
+      package Id_Lists is
+        new Ada.Containers.Doubly_Linked_Lists (HTTP2.Stream_Id);
+
+      Max_Closed : constant := 128;
+      --  Number of the most recently closed streams kept. Frames can still be
+      --  received on a closed stream, they are handled depending on the way
+      --  the stream has been closed (RFC 7540 5.1), for example they are
+      --  ignored if the server has reset the stream. A frame received on an
+      --  older closed stream is handled as received on a stream not used.
+
+      Closed_Ids : Id_Lists.List;
+      --  The closed streams kept in S, the oldest first
+
+      function Active_Streams return Containers.Count_Type is
+        (S.Length - Closed_Ids.Length);
+      --  The number of streams opened, not closed or whose answer is not
+      --  sent. Streams in the open or half-closed states count toward the
+      --  maximum number of concurrent streams (RFC 7540 5.1.2).
+
+      function Has_Pending (Id : HTTP2.Stream_Id) return Boolean;
+      --  Returns True if a message or frames are waiting to be sent on stream
+      --  Id.
+
+      procedure Cancel (Id : HTTP2.Stream_Id);
+      --  Remove the message and the frames waiting to be sent on stream Id
+
+      procedure Check_Closed (Id : HTTP2.Stream_Id);
+      --  If the stream Id is closed and has nothing more to send, its
+      --  resources are released and it is kept as closed. The oldest closed
+      --  stream is then removed if needed.
+
+      ------------
+      -- Cancel --
+      ------------
+
+      procedure Cancel (Id : HTTP2.Stream_Id) is
+         use HTTP2.Message.List.List;
+         C, N : Cursor := Deferred_Messages.First;
+      begin
+         while Has_Element (C) loop
+            N := Next (C);
+
+            if Element (C).Stream_Id = Id then
+               Deferred_Messages.Delete (C);
+            end if;
+
+            C := N;
+         end loop;
+
+         for K in reverse Answers.First_Index .. Answers.Last_Index loop
+            if Answers (K).Stream_Id = Id then
+               Answers.Delete (K);
+            end if;
+         end loop;
+      end Cancel;
+
+      ------------------
+      -- Check_Closed --
+      ------------------
+
+      procedure Check_Closed (Id : HTTP2.Stream_Id) is
+      begin
+         if S.Contains (Id)
+           and then S (Id).State = HTTP2.Stream.Closed
+           and then not S (Id).Is_Released
+           and then not Has_Pending (Id)
+         then
+            S (Id).Release;
+            Closed_Ids.Append (Id);
+
+            if Closed_Ids.Length > Max_Closed then
+               S.Exclude (Closed_Ids.First_Element);
+               Closed_Ids.Delete_First;
+            end if;
+         end if;
+      end Check_Closed;
+
+      -----------------
+      -- Has_Pending --
+      -----------------
+
+      function Has_Pending (Id : HTTP2.Stream_Id) return Boolean is
+      begin
+         return (for some M of Deferred_Messages => M.Stream_Id = Id)
+           or else (for some F of Answers => F.Stream_Id = Id);
+      end Has_Pending;
 
    begin
       --  We now need to answer to the request made during the upgrade
 
       if AWS.Status.Protocol (Request) = AWS.Status.H2C then
          S.Insert (1, Create_Stream (1));
-         Stream_Opened := @ + 1;
          Last_SID := 1;
 
          S (1).Status.all := Request;
@@ -1063,8 +1151,6 @@ begin
                         if not Response.Keep_Alive (SM.Response.all) then
                            Will_Close := True;
                         end if;
-
-                        Stream_Opened := @ - 1;
                      end if;
                   end;
                end loop;
@@ -1088,6 +1174,14 @@ begin
             begin
                if Stream_Id = 0 then
                   Frame.Send (Sock.all);
+
+               elsif not S.Contains (Stream_Id)
+                 or else S (Stream_Id).Is_Released
+               then
+                  --  The stream is closed and its resources released, no
+                  --  frame can be sent on it (RFC 7540 5.1).
+
+                  null;
 
                else
                   Stream := S (Stream_Id).Element;
@@ -1177,19 +1271,17 @@ begin
 
                Answers.Delete_First;
 
-               --  For GOAWAY frame we exclude the stream id from the list
-               --  as no more data are expected to be sent.
+               --  The stream may now be closed and have nothing more to send
 
-               if Frame.Kind = K_GoAway then
-                  AWS.Status.Set.Free (Stream.Status.all);
-                  S.Exclude (Frame.Stream_Id);
+               if Stream_Id /= 0 then
+                  Check_Closed (Stream_Id);
                end if;
             end;
          end loop;
 
          LA.Server.Slots.Mark_Phase (LA.Line, Client_Header);
 
-         exit For_Every_Frame when Stream_Opened = 0
+         exit For_Every_Frame when Active_Streams = 0
            and then Deferred_Messages.Is_Empty
            and then Answers.Is_Empty
            and then (Will_Close
@@ -1330,88 +1422,135 @@ begin
                --  header block (RFC 7450, 5.5).
 
                if not S.Contains (Stream_Id) then
-                  --  A new stream, check that Id is greater than last
-                  --  stream.
+                  if Stream_Id <= Last_SID then
+                     --  A closed stream not kept anymore, or a stream not
+                     --  used with an id below the last stream id which is
+                     --  implicitly closed (RFC 7540 5.1.1).
 
-                  if (Frame.Kind /= K_Priority and then Stream_Id < Last_SID)
-                    or else Stream_Opened >= Max_Stream
-                  then
+                     case Frame.Kind is
+                        when K_Priority | K_Window_Update | K_RST_Stream =>
+                           --  These frames can be received on a closed
+                           --  stream, they are ignored (RFC 7540 5.1).
+
+                           null;
+
+                        when K_Headers =>
+                           --  A new stream must have an id above all the
+                           --  streams already opened (RFC 7540 5.1.1).
+
+                           Go_Away
+                             (C_Protocol_Error,
+                              "stream id below the last stream id");
+                           exit For_Every_Frame;
+
+                        when others =>
+                           Go_Away
+                             (C_Stream_Closed,
+                              "frame received on a closed stream");
+                           exit For_Every_Frame;
+                     end case;
+
+                  elsif Frame.Kind = K_Priority then
+                     --  A PRIORITY frame does not open an idle stream (RFC
+                     --  7540 5.1), there is nothing to record as the streams
+                     --  are served in turn.
+
+                     null;
+
+                  elsif Active_Streams >= Max_Stream then
                      Go_Away
                        (C_Protocol_Error, "too many streams were opened");
                      exit For_Every_Frame;
 
                   else
-                     if Frame.Kind /= K_Priority then
-                        Last_SID := Stream_Id;
-                     end if;
+                     Last_SID := Stream_Id;
 
                      S.Insert (Stream_Id, Create_Stream (Stream_Id));
-                     Stream_Opened := @ + 1;
                   end if;
                end if;
 
-               --  Keep current stream state before changing the state to
-               --  conform to live-cycle. (RFC 7540 5.1).
+               if S.Contains (Stream_Id) then
+                  --  Keep current stream state before changing the state to
+                  --  conform to live-cycle. (RFC 7540 5.1).
 
-               Prev_State := S (Stream_Id).State;
+                  Prev_State := S (Stream_Id).State;
 
-               S (Stream_Id).Received_Frame (Ctx, Frame, Error);
+                  S (Stream_Id).Received_Frame (Ctx, Frame, Error);
 
-               if Error /= C_No_Error then
-                  if Error = C_Flow_Control_Error then
-                     HTTP2.Frame.RST_Stream.Create
-                       (Stream_Id => Stream_Id,
-                        Error     => Error).Send (Sock.all);
-                     exit For_Every_Frame;
+                  if Error /= C_No_Error then
+                     if Error = C_Flow_Control_Error then
+                        HTTP2.Frame.RST_Stream.Create
+                          (Stream_Id => Stream_Id,
+                           Error     => Error).Send (Sock.all);
+                        exit For_Every_Frame;
 
-                  else
-                     Go_Away
-                       (Error,
-                        Error'Img & " from Received_Frame "
-                        & S (Stream_Id).Error_Detail'Img);
-                     exit For_Every_Frame;
+                     else
+                        Go_Away
+                          (Error,
+                           Error'Img & " from Received_Frame "
+                           & S (Stream_Id).Error_Detail'Img);
+                        exit For_Every_Frame;
+                     end if;
                   end if;
-               end if;
 
-               if S (Stream_Id).Headers_Too_Large
-                 and then S (Stream_Id).Upload_State = Stream.Upload_Idle
-               then
-                  --  The request header list is larger than the server
-                  --  limit, it has been discarded. The request is answered
-                  --  with an error without calling the user's callback (RFC
-                  --  7540 10.5.1). The body, if any, is discarded and the
-                  --  stream is reset once the answer is sent.
+                  if Frame.Kind = K_RST_Stream then
+                     --  The stream has been reset by the client, no more
+                     --  frame can be sent on it: the answer being sent, if
+                     --  any, is dropped (RFC 7540 5.4.2 and 6.4).
 
-                  LA.Server.Slots.Mark_Phase (LA.Line, Server_Processing);
-                  S (Stream_Id).Upload_Decision (Allow => False);
+                     Cancel (Stream_Id);
 
-                  Deferred_Messages.Append
-                    (Handle_Message
-                       (S (Stream_Id),
-                        "Request header fields too large",
-                        Error_Code => Messages.S431));
-
-               elsif S (Stream_Id).Is_Message_Ready
-                 and then Prev_State < Stream.Half_Closed_Remote
-               then
-                  LA.Server.Slots.Mark_Phase (LA.Line, Server_Processing);
-
-                  if S (Stream_Id).Upload_State = Stream.Upload_Accepted then
-                     Handle_Body (S (Stream_Id));
-                     Deferred_Messages.Append (Handle_Message (S (Stream_Id)));
-
-                  elsif S (Stream_Id).Upload_State /= Stream.Upload_Rejected
+                  elsif S (Stream_Id).Headers_Too_Large
+                    and then S (Stream_Id).Upload_State = Stream.Upload_Idle
                   then
+                     --  The request header list is larger than the server
+                     --  limit, it has been discarded. The request is answered
+                     --  with an error without calling the user's callback (RFC
+                     --  7540 10.5.1). The body, if any, is discarded and the
+                     --  stream is reset once the answer is sent.
+
+                     LA.Server.Slots.Mark_Phase (LA.Line, Server_Processing);
+                     S (Stream_Id).Upload_Decision (Allow => False);
+
+                     Deferred_Messages.Append
+                       (Handle_Message
+                          (S (Stream_Id),
+                           "Request header fields too large",
+                           Error_Code => Messages.S431));
+
+                  elsif S (Stream_Id).Is_Message_Ready
+                    and then Prev_State < Stream.Half_Closed_Remote
+                  then
+                     LA.Server.Slots.Mark_Phase (LA.Line, Server_Processing);
+
+                     if S (Stream_Id).Upload_State
+                       = Stream.Upload_Accepted
+                     then
+                        Handle_Body (S (Stream_Id));
+                        Deferred_Messages.Append
+                          (Handle_Message (S (Stream_Id)));
+
+                     elsif S (Stream_Id).Upload_State
+                       /= Stream.Upload_Rejected
+                     then
+                        Handle_Message (S (Stream_Id));
+                     end if;
+
+                  elsif S (Stream_Id).Upload_State = Stream.Upload_Oversize
+                  then
+                     --  The upload size limit is exceeded, either from the
+                     --  content-length header or while receiving a body
+                     --  without content-length. Answer now without waiting
+                     --  for the body.
+
+                     LA.Server.Slots.Mark_Phase (LA.Line, Server_Processing);
                      Handle_Message (S (Stream_Id));
                   end if;
 
-               elsif S (Stream_Id).Upload_State = Stream.Upload_Oversize then
-                  --  The upload size limit is exceeded, either from the
-                  --  content-length header or while receiving a body without
-                  --  content-length. Answer now without waiting for the body.
+                  --  The stream may now be closed and have nothing more to
+                  --  send.
 
-                  LA.Server.Slots.Mark_Phase (LA.Line, Server_Processing);
-                  Handle_Message (S (Stream_Id));
+                  Check_Closed (Stream_Id);
                end if;
             end if;
          end;

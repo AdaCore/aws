@@ -56,7 +56,8 @@ package body AWS.HTTP2.Stream is
    -- Append_Body --
    -----------------
 
-   procedure Append_Body (Self : Object; Status : in out AWS.Status.Data) is
+   procedure Append_Body
+     (Self : in out Object; Status : in out AWS.Status.Data) is
    begin
       --  With a Content-Encoding (gzip) the body is decoded while being
       --  stored, its size can then be far above the number of bytes received.
@@ -75,6 +76,10 @@ package body AWS.HTTP2.Stream is
          pragma Assert (F.Kind = K_Data);
          Frame.Data.Object (F).Append (Status);
       end loop;
+
+      --  The body is now in Status, the frames are not needed anymore
+
+      Self.D_Frames.Clear;
 
       --  The whole body has been received, complete the decoding while the
       --  upload size limit is checked (all the decoded data must be checked
@@ -138,6 +143,7 @@ package body AWS.HTTP2.Stream is
          Sent_End_Stream     => False,
          Header_Block_Size   => 0,
          Headers_Too_Large   => False,
+         Released            => False,
          Data_Flow           => Unknown,
          Error_Detail        => <>)
       do
@@ -750,6 +756,21 @@ package body AWS.HTTP2.Stream is
          Info  := Error_Content_Length;
       end if;
    end Received_Frame;
+
+   -------------
+   -- Release --
+   -------------
+
+   procedure Release (Self : in out Object) is
+      Empty : AWS.Response.Data;
+   begin
+      Self.H_Frames.Clear;
+      Self.D_Frames.Clear;
+      Self.Headers.Reset;
+      AWS.Status.Set.Reset (Self.Status);
+      Self.Response := Empty;
+      Self.Released := True;
+   end Release;
 
    ----------------
    -- Send_Frame --
