@@ -102,20 +102,19 @@ package body AWS.Server.HTTP_Utils is
 
          Get_Message_Data
            (HTTP_Server, Line_Index, C_Stat,
-            Expect_100 => Status.Expect (C_Stat) = Messages.S100_Continue);
+            Expect_100 => Expect_100_Continue (C_Stat));
 
          Answer := Call_For_Dispatcher (HTTP_Server, C_Stat);
 
       elsif HTTP_Server.Slots.Phase (Line_Index) = Client_Data then
-         --  User callback did not read clients message body. If client do not
-         --  support 100 (Continue) response, we have to close
-         --  socket to discard pending client data.
+         --  User callback did not read clients message body. The connection
+         --  is closed after the answer as the body, or part of it, can be
+         --  sent by the client after the answer, even with a 100-continue
+         --  expectation (RFC 9110 10.1.1). The data already received are
+         --  purged to close the socket gracefully.
 
-         Need_Purge := Status.Expect (C_Stat) /= Messages.S100_Continue;
-
-         if not Will_Close then
-            Will_Close := Need_Purge;
-         end if;
+         Need_Purge := True;
+         Will_Close := True;
 
          if Response.Status_Code (Answer) < Messages.S300 then
             Log.Write
@@ -1293,6 +1292,16 @@ package body AWS.Server.HTTP_Utils is
 
    end Multipart_Message_G;
 
+   -------------------------
+   -- Expect_100_Continue --
+   -------------------------
+
+   function Expect_100_Continue (C_Stat : AWS.Status.Data) return Boolean is
+   begin
+      return Is_100_Continue (C_Stat)
+        and then Status.HTTP_Version (C_Stat) /= HTTP_10;
+   end Expect_100_Continue;
+
    ----------------------
    -- Get_Message_Data --
    ----------------------
@@ -1857,6 +1866,17 @@ package body AWS.Server.HTTP_Utils is
 
       return F_Status;
    end Get_Resource_Status;
+
+   ---------------------
+   -- Is_100_Continue --
+   ---------------------
+
+   function Is_100_Continue (C_Stat : AWS.Status.Data) return Boolean is
+   begin
+      return Characters.Handling.To_Lower
+        (Strings.Fixed.Trim (Status.Expect (C_Stat), Both))
+        = Messages.S100_Continue;
+   end Is_100_Continue;
 
    ----------------
    -- Log_Commit --

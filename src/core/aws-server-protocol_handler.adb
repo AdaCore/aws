@@ -248,9 +248,9 @@ begin
                declare
                   Expect : constant String := AWS.Status.Expect (Request);
                begin
-                  LA.Expect_100 := Expect = Messages.S100_Continue;
+                  LA.Expect_100 := Expect_100_Continue (Request);
 
-                  if not LA.Expect_100 and then Expect /= "" then
+                  if Expect /= "" and then not Is_100_Continue (Request) then
                      Will_Close := True;
 
                      Error_Answer := Response.Build

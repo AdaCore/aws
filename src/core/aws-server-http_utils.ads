@@ -94,6 +94,14 @@ package AWS.Server.HTTP_Utils is
    --  If query part does not exist then Path_Last := Path'Last and
    --  Query_First := Path'Last + 1.
 
+   function Is_100_Continue (C_Stat : AWS.Status.Data) return Boolean;
+   --  Returns True if the Expect header of the request is 100-continue, the
+   --  expectation is case-insensitive (RFC 9110 10.1.1).
+
+   function Expect_100_Continue (C_Stat : AWS.Status.Data) return Boolean;
+   --  Returns True if the request has a 100-continue expectation which must
+   --  be honored, it is ignored for an HTTP/1.0 request (RFC 9110 10.1.1).
+
    function Transfer_Encoding_Error
      (C_Stat : AWS.Status.Data) return Response.Data;
    --  Returns an error answer if the Transfer-Encoding header(s) of the
