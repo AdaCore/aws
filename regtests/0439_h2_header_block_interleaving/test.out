@@ -1,0 +1,10 @@
+CONTINUATION frame
+   answered with 5 bytes
+PING frame
+   GOAWAY C_PROTOCOL_ERROR
+WINDOW_UPDATE frame
+   GOAWAY C_PROTOCOL_ERROR
+HEADERS frame on another stream
+   GOAWAY C_PROTOCOL_ERROR
+DATA frame on the same stream
+   GOAWAY C_PROTOCOL_ERROR

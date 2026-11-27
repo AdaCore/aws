@@ -1034,9 +1034,10 @@ begin
       --  The number of streams the client can open is limited by the server
       --  settings (RFC 7540 5.1.2 and 6.5.2).
 
-      In_Header     : Boolean := False;
-      --  Need to avoid unknown extension frame in the middle of a header block
-      --  (RFC 7450, 5.5).
+      Header_Block  : HTTP2.Stream_Id := 0;
+      --  The stream of the header block being received, if not 0 the next
+      --  frame must be a CONTINUATION frame for this stream (RFC 7540 6.2
+      --  and 6.10).
 
       package Id_Lists is
         new Ada.Containers.Doubly_Linked_Lists (HTTP2.Stream_Id);
@@ -1484,7 +1485,21 @@ begin
             --  First check that the possibly new stream id is not below
             --  last stream id.
 
-            if Frame.Kind = K_Invalid
+            if Header_Block /= 0
+              and then (Frame.Kind /= K_Continuation
+                        or else Stream_Id /= Header_Block)
+            then
+               --  A header block must be followed by the CONTINUATION frames
+               --  of the same stream up to its end, any other frame
+               --  including an unknown extension frame is a connection error
+               --  (RFC 7540 5.5, 6.2 and 6.10).
+
+               Go_Away
+                 (C_Protocol_Error, "frame in the middle of a header block");
+
+               exit For_Every_Frame;
+
+            elsif Frame.Kind = K_Invalid
               and then Frame.Is_Valid (Ctx.Settings.all, Error)
             then
                --  A frame of an unknown type is ignored and discarded, its
@@ -1492,16 +1507,7 @@ begin
                --  5.5). A too large frame is handled below as an invalid
                --  frame.
 
-               if In_Header then
-                  --  Unknown extension frame in the middle of a header block
-                  --  (RFC 7540 5.5).
-
-                  Go_Away
-                    (C_Protocol_Error,
-                     "unknown frame in the middle of a header block");
-
-                  exit For_Every_Frame;
-               end if;
+               null;
 
             elsif Frame.Kind = K_Settings
               and then HTTP2.Frame.Settings.Object (Frame).Is_Ignored
@@ -1557,10 +1563,14 @@ begin
                end if;
 
             else
-               In_Header := Frame.Kind in K_Headers | K_Continuation
-                 and then not Frame.Has_Flag (HTTP2.Frame.End_Headers_Flag);
-               --  Need to avoid unknown extension frame in the middle of a
-               --  header block (RFC 7450, 5.5).
+               --  Record the stream of a header block not ended
+
+               Header_Block :=
+                 (if Frame.Kind in K_Headers | K_Continuation
+                    and then not Frame.Has_Flag
+                                   (HTTP2.Frame.End_Headers_Flag)
+                  then Stream_Id
+                  else 0);
 
                if not S.Contains (Stream_Id) then
                   if Stream_Id <= Last_SID then
