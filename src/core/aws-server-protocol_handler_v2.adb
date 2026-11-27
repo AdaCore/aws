@@ -1096,6 +1096,9 @@ begin
       Peer_GoAway : Boolean := False;
       --  Set when a GOAWAY frame has been received from the client
 
+      Data_Sent : Boolean := False;
+      --  Set when a DATA frame has been sent while sending the answers
+
       ------------
       -- Cancel --
       ------------
@@ -1207,212 +1210,237 @@ begin
       For_Every_Frame : loop
          Response.Set.Mode (Error_Answer, Response.No_Data);
 
-         --  The frames of a message are only created once the DATA frames
-         --  previously created have been sent. The flow-control windows are
-         --  updated when the DATA frames are sent, so they are only up to date
-         --  at this point and the DATA frames created will not be above them.
-         --  This also avoids reading more of the message body than the windows
-         --  allow. The other frames waiting to be sent, for example a PING or
-         --  SETTINGS acknowledgment, are not subject to flow control (RFC 7540
-         --  6.9) and must not delay the response as no other frame may be
-         --  received from the peer.
+         --  The answers are created and sent as long as some progress is made
+         --  without receiving a frame. Once the DATA frames created have been
+         --  sent, the next deferred messages can be processed: the client may
+         --  not send any frame until it receives the answers, waiting for a
+         --  frame would then block the answers of the other streams (RFC 7540
+         --  5.2 and 8.1). The DATA frames sent update the flow-control
+         --  windows, nothing more is sent once they are exhausted.
 
-         if not Deferred_Messages.Is_Empty and then not Has_Pending_Data then
-            LA.Server.Slots.Mark_Phase (LA.Line, Server_Response);
+         Send_Answers : loop
+            Data_Sent := False;
 
-            --  All the deferred messages are processed in turn. A message
-            --  whose stream has no flow-control window must not prevent the
-            --  messages of the other streams from being sent: the streams on
-            --  the same connection must not interfere with each other (RFC
-            --  7540 5.2). The processing is stopped once some DATA frames
-            --  have been created as the flow-control windows are only
-            --  updated when they are sent (see above). The messages still
-            --  having frames to send are then moved at the end of the list,
-            --  so that the streams are served in turn.
+            --  The frames of a message are only created once the DATA frames
+            --  previously created have been sent. The flow-control windows are
+            --  updated when the DATA frames are sent, so they are only up to
+            --  date at this point and the DATA frames created will not be
+            --  above them. This also avoids reading more of the message body
+            --  than the windows allow. The other frames waiting to be sent,
+            --  for example a PING or SETTINGS acknowledgment, are not subject
+            --  to flow control (RFC 7540 6.9) and must not delay the response
+            --  as no other frame may be received from the peer.
 
-            declare
-               Processed    : HTTP2.Message.List.Object;
-               Data_Created : Boolean := False;
-            begin
-               while not Data_Created
-                 and then not Deferred_Messages.Is_Empty
-               loop
-                  declare
-                     M      : HTTP2.Message.Object :=
-                                Deferred_Messages.First_Element;
-                     SM     : constant HTTP2.Stream.Set.Maps.Reference_Type :=
-                                S.Reference (M.Stream_Id);
-                     Frames : HTTP2.Frame.List.Object;
-                  begin
-                     Deferred_Messages.Delete_First;
+            if not Deferred_Messages.Is_Empty
+              and then not Has_Pending_Data
+            then
+               LA.Server.Slots.Mark_Phase (LA.Line, Server_Response);
 
-                     --  The frames are created even if there is no
-                     --  flow-control window: To_Frames only creates the
-                     --  DATA frames allowed by the windows, the other frames
-                     --  are not subject to flow control (RFC 7540 6.9).
+               --  All the deferred messages are processed in turn. A message
+               --  whose stream has no flow-control window must not prevent the
+               --  messages of the other streams from being sent: the streams
+               --  on the same connection must not interfere with each other
+               --  (RFC 7540 5.2). The processing is stopped once some DATA
+               --  frames have been created as the flow-control windows are
+               --  only updated when they are sent (see above). The messages
+               --  still having frames to send are then moved at the end of the
+               --  list, so that the streams are served in turn.
 
-                     Frames := M.To_Frames (Ctx, SM);
-
-                     for F of Frames loop
-                        if F.Kind = K_Data then
-                           Data_Created := True;
-                        end if;
-                     end loop;
-
-                     Answers.Append (Frames);
-
-                     --  If some more data are available, register back the
-                     --  message to send corresponding remaining data frames.
-
-                     if M.More_Frames then
-                        Processed.Append (M);
-
-                     else
-                        --  The upload has been rejected while the client is
-                        --  still sending the body. Reset the stream once the
-                        --  response is sent to stop the upload (RFC 7540
-                        --  8.1).
-
-                        if SM.Upload_State = HTTP2.Stream.Upload_Rejected
-                          and then SM.State in HTTP2.Stream.Open
-                                             | HTTP2.Stream.Half_Closed_Local
-                        then
-                           Answers.Append
-                             (HTTP2.Frame.RST_Stream.Create
-                                (Error     => HTTP2.C_No_Error,
-                                 Stream_Id => M.Stream_Id));
-                        end if;
-
-                        if not Response.Keep_Alive (SM.Response.all) then
-                           Will_Close := True;
-                        end if;
-                     end if;
-                  end;
-               end loop;
-
-               for M of Processed loop
-                  Deferred_Messages.Append (M);
-               end loop;
-            end;
-         end if;
-
-         --  Send back frames if any waiting
-
-         while not Answers.Is_Empty
-           and then Net.Buffered.Pending (Sock.all) = 0
-         loop
-            declare
-               Frame     : constant HTTP2.Frame.Object'Class :=
-                             Answers.First_Element;
-               Stream_Id : constant HTTP2.Stream.Id := Frame.Stream_Id;
-               Stream    : HTTP2.Stream.Object_Access;
-            begin
-               if Stream_Id = 0 then
-                  Frame.Send (Sock.all);
-
-               elsif not S.Contains (Stream_Id)
-                 or else S (Stream_Id).Is_Released
-               then
-                  --  The stream is closed and its resources released, no
-                  --  frame can be sent on it (RFC 7540 5.1).
-
-                  null;
-
-               else
-                  Stream := S (Stream_Id).Element;
-
-                  if Frame.Kind = K_Data then
+               declare
+                  Processed    : HTTP2.Message.List.Object;
+                  Data_Created : Boolean := False;
+               begin
+                  while not Data_Created
+                    and then not Deferred_Messages.Is_Empty
+                  loop
                      declare
-                        use Ada.Strings.Unbounded;
-
-                        Window : constant Integer :=
-                                   Integer'Min
-                                     (Ctx.Settings.Flow_Control_Window,
-                                      S (Stream_Id).Flow_Control_Window);
+                        M      : HTTP2.Message.Object :=
+                                   Deferred_Messages.First_Element;
+                        SM     : constant
+                                   HTTP2.Stream.Set.Maps.Reference_Type :=
+                                     S.Reference (M.Stream_Id);
+                        Frames : HTTP2.Frame.List.Object;
                      begin
-                        --  An empty DATA frame does not need any window, it is
-                        --  sent even if the window is negative after a
-                        --  SETTINGS frame (RFC 7540 6.9.1 and 6.9.2).
+                        Deferred_Messages.Delete_First;
 
-                        if Frame.Length > 0
-                          and then Integer (Frame.Length) > Window
-                        then
-                           --  No window, wait for a WINDOW_UPDATE frame
+                        --  The frames are created even if there is no
+                        --  flow-control window: To_Frames only creates the
+                        --  DATA frames allowed by the windows, the other
+                        --  frames are not subject to flow control (RFC 7540
+                        --  6.9).
 
-                           exit when Window <= 0;
+                        Frames := M.To_Frames (Ctx, SM);
 
-                           --  Only part of the DATA frame is allowed by the
-                           --  window (the window can be reduced by a SETTINGS
-                           --  frame after the frame creation, RFC 7540
-                           --  6.9.2). Send this part and keep the rest.
+                        for F of Frames loop
+                           if F.Kind = K_Data then
+                              Data_Created := True;
+                           end if;
+                        end loop;
 
-                           declare
-                              Payload : constant Stream_Element_Array :=
-                                          Translator.To_Stream_Element_Array
-                                            (To_String
-                                               (HTTP2.Frame.Data.Object
-                                                  (Frame).Payload));
-                              Last    : constant Stream_Element_Offset :=
-                                          Payload'First
-                                          + Stream_Element_Offset (Window)
-                                          - 1;
-                              Part    : constant HTTP2.Frame.Data.Object :=
-                                          HTTP2.Frame.Data.Create
-                                            (Stream_Id,
-                                             new Stream_Element_Array'
-                                               (Payload (Payload'First
-                                                         .. Last)),
-                                             End_Stream => False);
-                              Ends    : constant Boolean :=
-                                          Frame.Has_Flag
-                                            (HTTP2.Frame.End_Stream_Flag);
-                              Rest    : constant HTTP2.Frame.Data.Object :=
-                                          HTTP2.Frame.Data.Create
-                                            (Stream_Id,
-                                             new Stream_Element_Array'
-                                               (Payload (Last + 1
-                                                         .. Payload'Last)),
-                                             End_Stream => Ends);
-                           begin
-                              Stream.Send_Frame (Part);
-                              Ctx.Settings.Update_Flow_Control_Window
-                                (-Window);
-                              Answers.Replace_Element
-                                (Answers.First_Index, Rest);
-                           end;
+                        Answers.Append (Frames);
 
-                           --  The window is now exhausted
+                        --  If some more data are available, register back the
+                        --  message to send corresponding remaining data
+                        --  frames.
 
-                           exit;
+                        if M.More_Frames then
+                           Processed.Append (M);
+
+                        else
+                           --  The upload has been rejected while the client is
+                           --  still sending the body. Reset the stream once
+                           --  the response is sent to stop the upload (RFC
+                           --  7540 8.1).
+
+                           if SM.Upload_State = HTTP2.Stream.Upload_Rejected
+                             and then SM.State
+                                        in HTTP2.Stream.Open
+                                         | HTTP2.Stream.Half_Closed_Local
+                           then
+                              Answers.Append
+                                (HTTP2.Frame.RST_Stream.Create
+                                   (Error     => HTTP2.C_No_Error,
+                                    Stream_Id => M.Stream_Id));
+                           end if;
+
+                           if not Response.Keep_Alive (SM.Response.all) then
+                              Will_Close := True;
+                           end if;
                         end if;
                      end;
+                  end loop;
+
+                  for M of Processed loop
+                     Deferred_Messages.Append (M);
+                  end loop;
+               end;
+            end if;
+
+            --  Send back frames if any waiting
+
+            while not Answers.Is_Empty
+              and then Net.Buffered.Pending (Sock.all) = 0
+            loop
+               declare
+                  Frame     : constant HTTP2.Frame.Object'Class :=
+                                Answers.First_Element;
+                  Stream_Id : constant HTTP2.Stream.Id := Frame.Stream_Id;
+                  Stream    : HTTP2.Stream.Object_Access;
+               begin
+                  if Stream_Id = 0 then
+                     Frame.Send (Sock.all);
+
+                  elsif not S.Contains (Stream_Id)
+                    or else S (Stream_Id).Is_Released
+                  then
+                     --  The stream is closed and its resources released, no
+                     --  frame can be sent on it (RFC 7540 5.1).
+
+                     null;
+
+                  else
+                     Stream := S (Stream_Id).Element;
+
+                     if Frame.Kind = K_Data then
+                        declare
+                           use Ada.Strings.Unbounded;
+
+                           Window : constant Integer :=
+                                      Integer'Min
+                                        (Ctx.Settings.Flow_Control_Window,
+                                         S (Stream_Id).Flow_Control_Window);
+                        begin
+                           --  An empty DATA frame does not need any window, it
+                           --  is sent even if the window is negative after a
+                           --  SETTINGS frame (RFC 7540 6.9.1 and 6.9.2).
+
+                           if Frame.Length > 0
+                             and then Integer (Frame.Length) > Window
+                           then
+                              --  No window, wait for a WINDOW_UPDATE frame
+
+                              exit when Window <= 0;
+
+                              --  Only part of the DATA frame is allowed by the
+                              --  window (the window can be reduced by a
+                              --  SETTINGS frame after the frame creation, RFC
+                              --  7540 6.9.2). Send this part and keep the
+                              --  rest.
+
+                              declare
+                                 Payload : constant Stream_Element_Array :=
+                                             Translator.To_Stream_Element_Array
+                                               (To_String
+                                                  (HTTP2.Frame.Data.Object
+                                                     (Frame).Payload));
+                                 Last    : constant Stream_Element_Offset :=
+                                             Payload'First
+                                             + Stream_Element_Offset (Window)
+                                             - 1;
+                                 Part    : constant HTTP2.Frame.Data.Object :=
+                                             HTTP2.Frame.Data.Create
+                                               (Stream_Id,
+                                                new Stream_Element_Array'
+                                                  (Payload (Payload'First
+                                                            .. Last)),
+                                                End_Stream => False);
+                                 Ends    : constant Boolean :=
+                                             Frame.Has_Flag
+                                               (HTTP2.Frame.End_Stream_Flag);
+                                 Rest    : constant HTTP2.Frame.Data.Object :=
+                                             HTTP2.Frame.Data.Create
+                                               (Stream_Id,
+                                                new Stream_Element_Array'
+                                                  (Payload (Last + 1
+                                                            .. Payload'Last)),
+                                                End_Stream => Ends);
+                              begin
+                                 Stream.Send_Frame (Part);
+                                 Ctx.Settings.Update_Flow_Control_Window
+                                   (-Window);
+                                 Answers.Replace_Element
+                                   (Answers.First_Index, Rest);
+                              end;
+
+                              --  The window is now exhausted
+
+                              exit;
+                           end if;
+                        end;
+                     end if;
+
+                     Stream.Send_Frame (Frame);
+
+                     --  Update connection Flow Control Window
+
+                     if Frame.Kind = K_Data then
+                        Ctx.Settings.Update_Flow_Control_Window
+                          (-Natural (Frame.Length));
+                        Data_Sent := True;
+                     end if;
+
+                     if Frame.Has_Flag (HTTP2.Frame.End_Stream_Flag) then
+                        Log_Commit
+                          (Ctx.HTTP.all, Stream.Response.all,
+                           Stream.Status.all, Stream.Bytes_Sent);
+                     end if;
                   end if;
 
-                  Stream.Send_Frame (Frame);
+                  Answers.Delete_First;
 
-                  --  Update connection Flow Control Window
+                  --  The stream may now be closed with nothing more to send
 
-                  if Frame.Kind = K_Data then
-                     Ctx.Settings.Update_Flow_Control_Window
-                       (-Natural (Frame.Length));
+                  if Stream_Id /= 0 then
+                     Check_Closed (Stream_Id);
                   end if;
+               end;
+            end loop;
 
-                  if Frame.Has_Flag (HTTP2.Frame.End_Stream_Flag) then
-                     Log_Commit
-                       (Ctx.HTTP.all, Stream.Response.all,
-                        Stream.Status.all, Stream.Bytes_Sent);
-                  end if;
-               end if;
-
-               Answers.Delete_First;
-
-               --  The stream may now be closed and have nothing more to send
-
-               if Stream_Id /= 0 then
-                  Check_Closed (Stream_Id);
-               end if;
-            end;
-         end loop;
+            exit Send_Answers when not Data_Sent
+              or else Deferred_Messages.Is_Empty
+              or else Has_Pending_Data
+              or else Net.Buffered.Pending (Sock.all) > 0;
+         end loop Send_Answers;
 
          LA.Server.Slots.Mark_Phase (LA.Line, Client_Header);
 
