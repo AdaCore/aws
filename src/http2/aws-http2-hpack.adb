@@ -601,10 +601,10 @@ package body AWS.HTTP2.HPACK is
                   Table.Insert (Name, Value);
                end if;
 
-               --  If we have a value and the indexing above was only for the
-               --  name we need to send the value.
+               --  If the indexing above was only for the name we need to send
+               --  the value, even if empty (RFC 7541 6.2).
 
-               if not Both and then Value /= "" then
+               if not Both then
                   Send (Value);
                end if;
             end if;

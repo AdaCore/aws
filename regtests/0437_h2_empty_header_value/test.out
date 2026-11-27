@@ -1,0 +1,6 @@
+header block 1
+   x-empty=""
+   x-other="value"
+header block 2
+   x-empty=""
+   x-other="value"
