@@ -236,8 +236,12 @@ private
       Error_Detail        : Error_Details        := Error_No_Details;
       Upload_Size_Limit   : Content_Length_Type  := 0;
       Reset_Sent          : Boolean              := False;
+      --  Set when a RST_STREAM frame has been sent on this stream
       Trailers            : Boolean              := False;
+      --  Set when receiving a header block after the first one
       Sent_End_Stream     : Boolean              := False;
+      --  Set when a HEADERS frame with END_STREAM has been sent, the stream
+      --  local side is closed at the end of its header block.
       Header_Block_Size   : Natural              := 0;
       --  Size of the header block being received, HEADERS and CONTINUATION
       --  frames payload.
@@ -247,10 +251,6 @@ private
       --  Set when the stream resources have been released
       Invalid_Length      : Boolean              := False;
       --  Set when the content-length header received is not valid
-      --  Set when a HEADERS frame with END_STREAM has been sent, the stream
-      --  local side is closed at the end of its header block.
-      --  Set when receiving a header block after the first one
-      --  Set when a RST_STREAM frame has been sent on this stream
    end record;
 
    function "<" (Left, Right : Object) return Boolean is (Left.Id < Right.Id);
