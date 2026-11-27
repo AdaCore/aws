@@ -42,6 +42,13 @@ package AWS.Status.Set is
    --  message cannot be determined, the server must answer with a 400 status
    --  and close the connection.
 
+   function Content_Length_Value
+     (Value : String) return Stream_Element_Offset;
+   --  Returns the length from a Content-Length header value, or -1 if the
+   --  value is not valid. The value must be a number, a list of the same
+   --  number (from several headers or a comma separated list) is accepted
+   --  (RFC 9110 8.6).
+
    procedure Reset (D : in out Data) with
      Post => Socket (D) = null;
    --  Reset the status data for a new use

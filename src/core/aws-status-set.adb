@@ -314,6 +314,53 @@ package body AWS.Status.Set is
       AWS.URL.Set.Connection_Data (D.URI, Host, Port, Security);
    end Connection_Data;
 
+   --------------------------
+   -- Content_Length_Value --
+   --------------------------
+
+   function Content_Length_Value
+     (Value : String) return Stream_Element_Offset
+   is
+      use Ada.Strings.Fixed;
+      use Ada.Strings.Maps;
+
+      OWS    : constant Character_Set := To_Set (' ' & ASCII.HT);
+      Max    : constant := 18;
+      --  Maximum number of digits, any such value fits into
+      --  Stream_Element_Count.
+      First  : Positive := Value'First;
+      Sep    : Natural;
+      Length : Stream_Element_Offset := -1;
+   begin
+      loop
+         Sep := Index (Value (First .. Value'Last), ",");
+
+         declare
+            Item : constant String :=
+                     Trim
+                       (Value
+                          (First .. (if Sep = 0 then Value'Last else Sep - 1)),
+                        OWS, OWS);
+         begin
+            if not Utils.Is_Number (Item)
+              or else Item'Length > Max
+              or else (Length >= 0
+                       and then Stream_Element_Offset'Value (Item) /= Length)
+            then
+               return -1;
+            end if;
+
+            Length := Stream_Element_Offset'Value (Item);
+         end;
+
+         exit when Sep = 0;
+
+         First := Sep + 1;
+      end loop;
+
+      return Length;
+   end Content_Length_Value;
+
    -------------------------
    -- Create_Private_Hash --
    -------------------------
@@ -893,56 +940,16 @@ package body AWS.Status.Set is
          --  (RFC 9110 8.6 and RFC 9112 6.3).
 
          declare
-            use Ada.Strings.Fixed;
-            use Ada.Strings.Maps;
-
             Values : constant String :=
                        AWS.Headers.Get_Values
                          (D.Header, Messages.Content_Length_Token);
-            OWS    : constant Character_Set :=
-                       To_Set (' ' & ASCII.HT);
-            Max    : constant := 18;
-            --  Maximum number of digits, any such value fits into
-            --  Stream_Element_Count.
-            First  : Positive := Values'First;
-            Sep    : Natural;
-            Length : Stream_Element_Count := 0;
-            Found  : Boolean := False;
+            Length : constant Stream_Element_Offset :=
+                       Content_Length_Value (Values);
          begin
-            loop
-               Sep := Index (Values (First .. Values'Last), ",");
-
-               declare
-                  Item  : constant String :=
-                            Trim
-                              (Values
-                                 (First
-                                  .. (if Sep = 0 then Values'Last
-                                      else Sep - 1)),
-                               OWS, OWS);
-                  Value : Stream_Element_Count;
-               begin
-                  if not Utils.Is_Number (Item) or else Item'Length > Max
-                  then
-                     raise Message_Framing_Error
-                       with "invalid Content-Length header: " & Values;
-                  end if;
-
-                  Value := Stream_Element_Count'Value (Item);
-
-                  if Found and then Value /= Length then
-                     raise Message_Framing_Error
-                       with "invalid Content-Length header: " & Values;
-                  end if;
-
-                  Length := Value;
-                  Found := True;
-               end;
-
-               exit when Sep = 0;
-
-               First := Sep + 1;
-            end loop;
+            if Length < 0 then
+               raise Message_Framing_Error
+                 with "invalid Content-Length header: " & Values;
+            end if;
 
             D.Content_Length := Length;
          end;

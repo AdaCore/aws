@@ -144,6 +144,7 @@ package body AWS.HTTP2.Stream is
          Header_Block_Size   => 0,
          Headers_Too_Large   => False,
          Released            => False,
+         Invalid_Length      => False,
          Data_Flow           => Unknown,
          Error_Detail        => <>)
       do
@@ -297,7 +298,8 @@ package body AWS.HTTP2.Stream is
 
       declare
          Content_Length : constant String :=
-                            Self.Headers.Get (Messages.Content_Length_Token);
+                            Self.Headers.Get_Values
+                              (Messages.Content_Length_Token);
       begin
          if Ctx.HTTP /= null then
             Self.Upload_Size_Limit :=
@@ -305,8 +307,18 @@ package body AWS.HTTP2.Stream is
                (Server.Config (Ctx.HTTP.all).Upload_Size_Limit);
          end if;
 
-         if Content_Length /= "" then
-            Self.Content_Length := Content_Length_Type'Value (Content_Length);
+         if Self.Headers.Exist (Messages.Content_Length_Token) then
+            --  A content-length which is not a number makes the message
+            --  malformed (RFC 7540 8.1.2.6 and RFC 9110 8.6), it is then
+            --  handled as a message without length.
+
+            Self.Content_Length :=
+              AWS.Status.Set.Content_Length_Value (Content_Length);
+
+            if Self.Content_Length < 0 then
+               Self.Invalid_Length := True;
+               Self.Content_Length := Undefined_Length;
+            end if;
 
             if Ctx.HTTP /= null
               and then Self.Content_Length > Self.Upload_Size_Limit

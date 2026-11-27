@@ -824,6 +824,9 @@ is
 
       if Error /= HTTP2.C_No_Error then
          raise Malformed_Request with "headers validity check fails";
+
+      elsif Stream.Has_Invalid_Content_Length then
+         raise Malformed_Request with "invalid content-length";
       end if;
 
       --  The authority of the target URI is given by the :authority pseudo
@@ -1632,6 +1635,17 @@ begin
                   if Error = C_Flow_Control_Error then
                      --  The flow-control window of the stream is above the
                      --  maximum, this is a stream error (RFC 7540 6.9.1).
+
+                     Reset_Stream (Stream_Id, Error);
+
+                  elsif Error = C_Protocol_Error
+                    and then Stream."="
+                               (S (Stream_Id).Error_Detail,
+                                Stream.Error_Content_Length)
+                  then
+                     --  The content-length is not the length of the DATA
+                     --  frames payload, the request is malformed which is a
+                     --  stream error (RFC 7540 8.1.2.6).
 
                      Reset_Stream (Stream_Id, Error);
 

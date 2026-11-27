@@ -200,6 +200,11 @@ package AWS.HTTP2.Stream is
      with Pre => Self.Is_Defined;
    --  Returns True if Release has been called for the stream
 
+   function Has_Invalid_Content_Length (Self : Object) return Boolean
+     with Pre => Self.Is_Defined;
+   --  Returns True if the content-length header received is not valid, the
+   --  message is then malformed.
+
    function Headers_Too_Large (Self : Object) return Boolean
      with Pre => Self.Is_Defined;
    --  Returns True if a header list received is larger than the local
@@ -240,6 +245,8 @@ private
       --  Set when a header list larger than the limit has been received
       Released            : Boolean              := False;
       --  Set when the stream resources have been released
+      Invalid_Length      : Boolean              := False;
+      --  Set when the content-length header received is not valid
       --  Set when a HEADERS frame with END_STREAM has been sent, the stream
       --  local side is closed at the end of its header block.
       --  Set when receiving a header block after the first one
@@ -290,6 +297,9 @@ private
 
    function Is_Released (Self : Object) return Boolean is
      (Self.Released);
+
+   function Has_Invalid_Content_Length (Self : Object) return Boolean is
+     (Self.Invalid_Length);
 
    function Content_Length (Self : Object) return Content_Length_Type is
      (Self.Content_Length);

@@ -17,7 +17,8 @@
 ------------------------------------------------------------------------------
 
 --  Check that an HTTP/2 request ended by its HEADERS frame (END_STREAM) with
---  a non zero content-length is rejected as malformed (RFC 7540 8.1.2.6).
+--  a non zero content-length is rejected as malformed with a stream error
+--  (RFC 7540 8.1.2.6).
 --  The content-length is above the upload size limit and the callback would
 --  accept the upload with Continue, but no DATA frame can be received after
 --  END_STREAM: the callback must not be called and the request must not be
@@ -39,6 +40,7 @@ with AWS.HTTP2.Connection;
 with AWS.HTTP2.Frame.Data;
 with AWS.HTTP2.Frame.GoAway;
 with AWS.HTTP2.Frame.Headers;
+with AWS.HTTP2.Frame.RST_Stream;
 with AWS.HTTP2.Frame.Settings;
 with AWS.HTTP2.HPACK.Table;
 
@@ -106,6 +108,13 @@ procedure H2_Oversize_End_Stream is
                  (Frames,
                   "GOAWAY "
                   & HTTP2.Frame.GoAway.Object (Frame).Error'Image);
+               Done := True;
+
+            elsif Frame.Kind = K_RST_Stream and then Frame.Stream_Id = SID then
+               Append
+                 (Frames,
+                  "RST_STREAM "
+                  & HTTP2.Frame.RST_Stream.Object (Frame).Error'Image);
                Done := True;
 
             elsif Frame.Stream_Id = SID
