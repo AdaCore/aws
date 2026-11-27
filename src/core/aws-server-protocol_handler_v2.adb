@@ -386,7 +386,10 @@ is
 
          R_Body.Reset;
 
-         if CT = MIME.Application_Form_Data then
+         --  The media type is compared, the Content-Type header can have
+         --  parameters, for example the charset.
+
+         if Status_Content_Type = MIME.Application_Form_Data then
             AWS.Status.Set.Parameters_From_Body (S.all);
 
          elsif Status_Content_Type = MIME.Multipart_Form_Data then
@@ -412,13 +415,12 @@ is
                To_String (Status_Root_Part_CID));
          end if;
 
+         --  The attachments, if any, have been recorded into the request
+         --  status by the multipart message handling.
+
          AWS.Status.Reset_Body_Index (S.all);
 
          AWS.Status.Set.Uploaded (S.all);
-
-         --  Record attachments into status data
-
-         AWS.Status.Set.Attachments (LA.Stat.all, Attachments);
       end Handle_POST;
 
       use type AWS.Status.Request_Method;
