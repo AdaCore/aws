@@ -106,8 +106,11 @@ package body AWS.HTTP2.Frame.Continuation is
               Stream_Element_Count (Header.Header.H.Length);
    begin
       return O : Object := (Header with Data => <>) do
+         --  The payload can be empty, an empty header block fragment
+
+         O.Data.S := new Stream_Element_Array (1 .. Len);
+
          if Len > 0 then
-            O.Data.S := new Stream_Element_Array (1 .. Len);
             Net.Buffered.Read (Sock, O.Data.S.all);
          end if;
       end return;

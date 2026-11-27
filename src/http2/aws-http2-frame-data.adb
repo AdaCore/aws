@@ -182,12 +182,18 @@ package body AWS.HTTP2.Frame.Data is
      (Self : Object; Settings : Connection.Object) return Error_Codes is
 
    begin
+      --  The padding is invalid if its length is not below the length of
+      --  the frame payload (RFC 7540 6.1), the payload must at least contain
+      --  the pad length. The data can be empty.
+
       if Self.Header.H.Stream_Id = 0
         or else
           (Self.Has_Flag (Padded_Flag)
-           and then Length_Type (Self.Data.D.Pad_Length)
-                      + Self.Data.D.Pad_Length'Size / 8
-                    >= Self.Header.H.Length)
+           and then
+             (Self.Header.H.Length = 0
+              or else Length_Type (Self.Data.D.Pad_Length)
+                        + Self.Data.D.Pad_Length'Size / 8
+                      > Self.Header.H.Length))
       then
          return C_Protocol_Error;
       else

@@ -195,7 +195,16 @@ package body AWS.HTTP2.Stream is
          --  Returns true if end of headers found
 
          procedure Next_Frame with Inline;
-         --  Move to next frame if available, set EOS otherwise
+         --  Move to the next frame with data if available, set EOH otherwise.
+         --  A header block fragment can be empty (RFC 7540 6.2 and 6.10).
+
+         function Content_Length
+           (F : Frame.Object'Class) return Stream_Element_Count
+         is
+           (if F.Kind = K_Headers
+            then Frame.Headers.Object (F).Content_Length
+            else Frame.Continuation.Object (F).Content_Length);
+         --  Length of the header block fragment of F
 
          ----------
          -- Next --
@@ -205,20 +214,6 @@ package body AWS.HTTP2.Stream is
             F : constant Frame.Object'Class := L.First_Element;
             E : Stream_Element;
          begin
-            if Length = 0 then
-               if F.Kind = K_Headers then
-                  Length := Frame.Headers.Object (F).Content_Length;
-               else
-                  Length := Frame.Continuation.Object (F).Content_Length;
-               end if;
-
-               if Length = 0 then
-                  raise Protocol_Error with
-                    Exception_Message
-                      (C_Protocol_Error, "header with length of 0");
-               end if;
-            end if;
-
             if F.Kind = K_Headers then
                E := Frame.Headers.Object (F).Get (I);
             else
@@ -228,6 +223,7 @@ package body AWS.HTTP2.Stream is
             I := @ + 1;
 
             if I > Length then
+               L.Delete_First;
                Next_Frame;
             end if;
 
@@ -240,14 +236,14 @@ package body AWS.HTTP2.Stream is
 
          procedure Next_Frame is
          begin
-            L.Delete_First;
+            while not L.Is_Empty
+              and then Content_Length (L.First_Element) = 0
+            loop
+               L.Delete_First;
+            end loop;
 
-            if L.Is_Empty then
-               EOH := True;
-            else
-               Length := 0;
-            end if;
-
+            EOH := L.Is_Empty;
+            Length := (if EOH then 0 else Content_Length (L.First_Element));
             I := 1;
          end Next_Frame;
 
@@ -256,6 +252,7 @@ package body AWS.HTTP2.Stream is
             Get_Byte      => Next);
 
       begin
+         Next_Frame;
          return Get_Headers (Ctx.Tab_Dec, Ctx.Settings);
       end Parse_Header;
 

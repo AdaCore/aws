@@ -159,8 +159,11 @@ package body AWS.HTTP2.Frame.Headers is
               Stream_Element_Count (Header.Header.H.Length);
    begin
       return O : Object := (Header with Data => <>) do
+         --  The payload can be empty, an empty header block fragment
+
+         O.Data.S := new Stream_Element_Array (1 .. Len);
+
          if Len > 0 then
-            O.Data.S := new Stream_Element_Array (1 .. Len);
             Net.Buffered.Read (Sock, O.Data.S.all);
          end if;
       end return;
@@ -194,11 +197,17 @@ package body AWS.HTTP2.Frame.Headers is
    is
       Off : constant Length_Type := Length_Type (Get_Headers_Offset (Self));
    begin
+      --  The padding is invalid if its length is not below the length of
+      --  the frame payload (RFC 7540 6.2), the payload must at least contain
+      --  the pad length and the priority fields. The header block fragment
+      --  can be empty.
+
       if Self.Header.H.Stream_Id = 0
+           or else Off > Self.Header.H.Length
            or else
         (Self.Has_Flag (Padded_Flag)
          and then Off + Length_Type (Self.Data.D.Pad_Length)
-                  >= Self.Header.H.Length)
+                  > Self.Header.H.Length)
            or else
         (Self.Has_Flag (Priority_Flag)
          and then Self.Get_Priority.Stream_Dependency = Self.Stream_Id)
