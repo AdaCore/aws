@@ -452,12 +452,22 @@ is
    begin
       Ctx.Settings.Handle_Control_Frame (Frame, Answers, Add_FC, Error);
 
+      --  The change of the initial window size applies to the streams, a
+      --  window exceeding the maximum is a connection error (RFC 7540
+      --  6.9.2).
+
       if Add_FC /= 0 then
          for S of Streams loop
-            if HTTP2.Connection.Flow_Control_Window_Valid
-                 (S.Flow_Control_Window, Add_FC)
+            if S.Is_Released then
+               null;
+
+            elsif HTTP2.Connection.Flow_Control_Window_Valid
+                    (S.Flow_Control_Window, Add_FC)
             then
                S.Update_Flow_Control_Window (Add_FC);
+
+            else
+               Error := HTTP2.C_Flow_Control_Error;
             end if;
          end loop;
       end if;
@@ -1510,17 +1520,6 @@ begin
                --  frame.
 
                null;
-
-            elsif Frame.Kind = K_Settings
-              and then HTTP2.Frame.Settings.Object (Frame).Is_Ignored
-            then
-               --  The case when all settings parameters are unknown.
-               --  An endpoint that receives a SETTINGS frame with any unknown
-               --  or unsupported identifier MUST ignore that setting.
-               --  (RFC 7540, 6.5.2.). The frame must still be acknowledged
-               --  (RFC 7540 6.5.3).
-
-               HTTP2.Frame.Settings.Ack.Send (Sock.all);
 
             elsif Frame.Kind = K_Push_Promise then
                --  A server cannot receive a push-promise frame

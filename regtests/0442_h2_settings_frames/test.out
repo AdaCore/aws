@@ -1,0 +1,20 @@
+empty SETTINGS frame
+   SETTINGS acknowledged
+   SETTINGS acknowledged
+SETTINGS frame with only unknown settings
+   SETTINGS acknowledged
+   SETTINGS acknowledged
+SETTINGS acknowledgment with unknown settings
+   SETTINGS acknowledged
+   GOAWAY C_FRAME_SIZE_ERROR
+SETTINGS frame on a stream with unknown settings
+   SETTINGS acknowledged
+   GOAWAY C_PROTOCOL_ERROR
+initial window size set twice after an unknown setting
+   SETTINGS acknowledged
+   SETTINGS acknowledged
+   first DATA frame of 20
+   answered with 100000 bytes
+initial window size change above the maximum window
+   SETTINGS acknowledged
+   GOAWAY C_FLOW_CONTROL_ERROR
