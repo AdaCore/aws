@@ -58,6 +58,12 @@ package body AWS.HTTP2.Message is
    function To_Lower
      (Name : String) return String renames Ada.Characters.Handling.To_Lower;
 
+   function Is_Connection_Specific (Name : String) return Boolean is
+     (To_Lower (Name) in "connection" | "keep-alive" | "proxy-connection"
+                       | "transfer-encoding" | "upgrade");
+   --  Returns True if Name is a connection specific header, such headers
+   --  must not be sent with HTTP/2 (RFC 7540 8.1.2.2 and RFC 9113 8.2.2).
+
    ------------
    -- Adjust --
    ------------
@@ -111,9 +117,16 @@ package body AWS.HTTP2.Message is
       O.Kind      := K_Request;
       O.Mode      := Response.Stream;
       O.Stream_Id := Stream_Id;
-      O.Headers   := Headers;
 
       O.Headers.Case_Sensitive (False);
+
+      --  The connection specific headers are not sent
+
+      for K in 1 .. Headers.Count loop
+         if not Is_Connection_Specific (Headers.Get_Name (K)) then
+            O.Headers.Add (Headers.Get_Name (K), Headers.Get_Value (K));
+         end if;
+      end loop;
 
       if Data'Length /= 0 then
          O.M_Body := new Resources.Streams.Memory.Stream_Type;
@@ -371,6 +384,7 @@ package body AWS.HTTP2.Message is
                  and then (Range_CT = Null_Unbounded_String
                            or else Name /= CT)
                  and then Name /= Messages.Status_Token
+                 and then not Is_Connection_Specific (Name)
                then
                   if Name in CL | CE then
                      --  Do not duplicate Content-Length and Content-Encoding
