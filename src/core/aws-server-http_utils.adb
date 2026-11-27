@@ -1771,6 +1771,12 @@ package body AWS.Server.HTTP_Utils is
          declare
             Data : constant String := Net.Buffered.Get_Line (Sock);
 
+            function Is_HTTP_1 return Boolean is
+              (Data'Length > 9
+               and then Data (Data'Last - 8 .. Data'Last - 1) = " HTTP/1."
+               and then Data (Data'Last) in '0' .. '9');
+            --  Returns True if Data ends with an HTTP/1 version
+
             function Is_Next (Item : String) return Boolean is
               (Net.Buffered.Get_Line (Sock) = Item);
 
@@ -1799,7 +1805,27 @@ package body AWS.Server.HTTP_Utils is
                   exit;
                end if;
 
-               Parse_Request_Line (Data, C_Stat);
+               begin
+                  Parse_Request_Line (Data, C_Stat);
+               exception
+                  when Wrong_Request_Line =>
+                     --  An invalid request line from an HTTP/1 client is
+                     --  answered with a 400 (RFC 9112 3). On a plain socket
+                     --  a line which is not an HTTP/1 one may come from an
+                     --  HTTP/2 client with an invalid connection preface, a
+                     --  connection error (RFC 7540 3.5). Set the Protocol
+                     --  to H2 for the Protocol_Handler to decide.
+
+                     if not Sock.Is_Secure
+                       and then Status.Protocol (C_Stat) = Status.HTTP_1
+                       and then not Is_HTTP_1
+                     then
+                        Status.Set.Protocol (C_Stat, Status.H2);
+                     end if;
+
+                     raise;
+               end;
+
                exit;
             end if;
          end;

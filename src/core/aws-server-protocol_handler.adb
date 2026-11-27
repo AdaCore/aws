@@ -381,9 +381,13 @@ begin
 
             Will_Close := True;
 
+            --  The Protocol is set to H2 when the request line is not an
+            --  HTTP/1 one on a plain socket, it may then be an invalid
+            --  HTTP/2 connection preface (RFC 7540 3.5). Otherwise a 400 is
+            --  sent (RFC 9112 3).
+
             if AWS.Status.Protocol (Request) = AWS.Status.H2
-              or else (CNF.HTTP2_Activated (LA.Server.Properties)
-                       and then not CNF.Security (LA.Server.Properties))
+              and then CNF.HTTP2_Activated (LA.Server.Properties)
             then
                --  We don't want to fail, if the socket is closed already
                --  we ignore the socket error.
