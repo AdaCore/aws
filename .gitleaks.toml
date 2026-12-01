@@ -1,0 +1,12 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "GnuTLS key parameter type in the Ada binding"
+condition = "AND"
+paths = ['''^config/ssl/ssl-thin__gnutls\.ads$''']
+regexTarget = "match"
+regexes = ['''^key[ \t]+:[ \t]+gnutls_x509_privkey_t;$''']
