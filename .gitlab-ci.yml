@@ -1,10 +1,13 @@
 stages:
   - check
+  - build
   - test
 
 include:
 # Issue check
   - component: $CI_SERVER_FQDN/eng/gitlab-templates/check-issue@~latest
+
+  - component: $CI_SERVER_FQDN/it/gitlab-templates/gitleaks@~latest
 
 # Template for testing
   - component: $CI_SERVER_FQDN/eng/gitlab-templates/test@~latest
