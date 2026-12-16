@@ -1,0 +1,8 @@
+client without ALPN: protocol ""
+   HTTP/1.1 200 OK
+client http/1.1: protocol "http/1.1"
+   HTTP/1.1 200 OK
+client h2, http/1.1: protocol "h2"
+   HTTP/2 SETTINGS frame received: TRUE
+client http/1.1, h2: protocol "h2"
+   HTTP/2 SETTINGS frame received: TRUE

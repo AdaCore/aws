@@ -68,6 +68,9 @@ package AWS.Messages is
    H2_Token                  : constant String := "h2";
    H2C_Token                 : constant String := "h2c";
 
+   HTTP11_ALPN_Token         : constant String := "http/1.1";
+   --  The ALPN protocol identifier of HTTP/1.1 (RFC 7301 6)
+
    --  General header tokens RFC 2616
    Cache_Control_Token       : constant String := "Cache-Control";
    Connection_Token          : constant String := "Connection";

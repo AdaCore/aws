@@ -377,7 +377,12 @@ package body AWS.Net.SSL is
         (Out_Pr, Outlen, C.Strings.To_Chars_Ptr (Server), Server'Length, In_Pr,
          Inlen) /= TSSL.OPENSSL_NPN_NEGOTIATED
       then
-         Outlen.all := 0;
+         --  No protocol in common, the handshake continues without ALPN as
+         --  if the client had not sent the extension. Selecting an empty
+         --  protocol was making OpenSSL abort the handshake with an
+         --  internal_error alert.
+
+         return TSSL.SSL_TLSEXT_ERR_NOACK;
       end if;
 
       return TSSL.SSL_TLSEXT_ERR_OK;

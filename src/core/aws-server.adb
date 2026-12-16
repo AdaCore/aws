@@ -621,6 +621,8 @@ package body AWS.Server is
 
       if CNF.HTTP2_Activated (Web_Server.Properties) then
          Net.SSL.ALPN_Include (Web_Server.SSL_Config, Messages.H2_Token);
+         Net.SSL.ALPN_Include
+           (Web_Server.SSL_Config, Messages.HTTP11_ALPN_Token);
       end if;
    end Set_SSL_Config;
 
@@ -1304,7 +1306,12 @@ package body AWS.Server is
          end if;
 
          if CNF.HTTP2_Activated (Web_Server.Properties) then
+            --  HTTP/1.1 is still served to the clients not supporting
+            --  HTTP/2, h2 first as the server preference order is used.
+
             Net.SSL.ALPN_Include (Web_Server.SSL_Config, Messages.H2_Token);
+            Net.SSL.ALPN_Include
+              (Web_Server.SSL_Config, Messages.HTTP11_ALPN_Token);
          end if;
       end if;
 
