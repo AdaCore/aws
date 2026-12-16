@@ -4,30 +4,35 @@ stages:
   - test
 
 include:
-# Issue check
   - component: $CI_SERVER_FQDN/eng/gitlab-templates/check-issue@~latest
 
   - component: $CI_SERVER_FQDN/it/gitlab-templates/gitleaks@~latest
 
-# Template for testing
   - component: $CI_SERVER_FQDN/eng/gitlab-templates/test@~latest
     inputs:
-      job-name: ".test"
-      needs: [] # There is no "build" job for this CI, we need to override the template
-      anod-args: $ANOD_TEST_ARGS
+      # Use compiler=gcc to avoid GNAT dependency.
+      anod-args: test aws -Qcompiler=gcc,standalone $TARGET
       generic-anod-ci-args: --add-dep eng/toolchain/templates-parser
+      windows: true
+      windows-cpus: 8
+      # Test jobs rebuild AWS, so no dependencies:
+      needs: []
+      windows-needs: []
 
-# Native testing
-test-native:
-  extends: ".test:linux"
+test:linux:
   variables:
-    # Use compiler=gcc to avoid GNAT dependency.
-    ANOD_TEST_ARGS: test aws -Qstandalone -Qcompiler=gcc
+    TARGET: ""
 
-# Cross testing
-test-cross:
-  extends: ".test:linux"
+test:windows:
   variables:
-    # Cross testing is not stabilized; see eng/toolchain/aws#17.
-    # For now we only _build_ AWS.
-    ANOD_TEST_ARGS: build aws --target=armhf-linux,yocto5.0,qemu
+    TARGET: ""
+
+test:aarch64linux:
+  extends: test:linux
+  variables:
+    TARGET: --target=aarch64-linux,yocto5.0,qemu
+
+test:ppclinux:
+  extends: test:linux
+  variables:
+    TARGET: --target=ppc-linux,yocto5.0,qemu
