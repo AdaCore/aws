@@ -1,0 +1,55 @@
+HTTP/1 GET with request headers
+   accept: text/plain
+   cookie: a=1
+   via: 1.0 p1
+   x-req: r1
+   accept: text/html
+   cookie: b=2
+   via: 1.1 p2
+   x-req: r2
+   x-conn: c1
+   x-conn: c2
+HTTP/1 POST with request headers
+   accept: text/plain
+   cookie: a=1
+   via: 1.0 p1
+   x-req: r1
+   accept: text/html
+   cookie: b=2
+   via: 1.1 p2
+   x-req: r2
+   x-conn: c1
+   x-conn: c2
+HTTP/1 GET with connection headers only
+   x-conn: c1
+   via: 1.1 conn
+   x-conn: c2
+   accept: text/html, */*
+HTTP/2 GET with request headers
+   accept: text/plain
+   cookie: a=1
+   via: 1.0 p1
+   x-req: r1
+   accept: text/html
+   cookie: b=2
+   via: 1.1 p2
+   x-req: r2
+   x-conn: c1
+   x-conn: c2
+HTTP/2 POST with request headers
+   accept: text/plain
+   cookie: a=1
+   via: 1.0 p1
+   x-req: r1
+   accept: text/html
+   cookie: b=2
+   via: 1.1 p2
+   x-req: r2
+   x-conn: c1
+   x-conn: c2
+HTTP/2 GET with connection headers only
+   x-conn: c1
+   via: 1.1 conn
+   x-conn: c2
+   accept: text/html, */*
+

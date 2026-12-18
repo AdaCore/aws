@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2005-2025, AdaCore                     --
+--                     Copyright (C) 2005-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -1732,6 +1732,13 @@ package body AWS.Client.HTTP_Utils is
       Sock    : Net.Socket_Access := Connection.Socket;
       No_Data : Unbounded_String renames Null_Unbounded_String;
 
+      procedure Add_Missing (Extra : Header_List);
+      --  Add to Connection.F_Headers the fields of Extra whose name is not
+      --  already there. The check is done against Connection.F_Headers as
+      --  it is before the call, so all the fields of a name repeated in
+      --  Extra are added (RFC 9110 5.3) while a name already set is never
+      --  overridden.
+
       function Persistence return String with Inline;
       --  Returns "Keep-Alive" is we have a persistent connection and "Close"
       --  otherwise.
@@ -1739,6 +1746,24 @@ package body AWS.Client.HTTP_Utils is
       function Encoded_URI (Str : String) return String is
         (Strings.Fixed.Translate (Str, Strings.Maps.To_Mapping (" ", "+")));
       --  Returns URI encoded (' ' -> '+')
+
+      -----------------
+      -- Add_Missing --
+      -----------------
+
+      procedure Add_Missing (Extra : Header_List) is
+         Current : constant Header_List := Connection.F_Headers;
+      begin
+         for J in 1 .. Extra.Count loop
+            declare
+               Name : constant String := Extra.Get_Name (J);
+            begin
+               if not Current.Exist (Name) then
+                  Connection.F_Headers.Add (Name, Extra.Get_Value (J));
+               end if;
+            end;
+         end loop;
+      end Add_Missing;
 
       -----------------
       -- Persistence --
@@ -1855,8 +1880,12 @@ package body AWS.Client.HTTP_Utils is
          end if;
       end if;
 
-      Connection.F_Headers.Union (Headers, Unique => True);
-      Connection.F_Headers.Union (Connection.C_Headers, Unique => True);
+      --  Request headers have priority over the connection headers and
+      --  neither overrides the headers above. A field name repeated in
+      --  the request or connection headers is sent for every value.
+
+      Add_Missing (Headers);
+      Add_Missing (Connection.C_Headers);
 
       --  Header command
 
