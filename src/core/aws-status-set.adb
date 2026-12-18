@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2024, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -829,7 +829,7 @@ package body AWS.Status.Set is
                --  Exit when we have found the session cookies
 
                exit when D.Session_Id /= AWS.Session.No_Session
-                 and then D.Session_Private /= Null_Unbounded_String;
+                 and then D.Session_Private /= No_Session_Private;
             end;
          end loop;
 

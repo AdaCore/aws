@@ -1,0 +1,7 @@
+No cookie: N = 0, same session TRUE
+HTTP/1 one field: N = 1, same session TRUE
+HTTP/1 session id first: N = 2, same session TRUE
+HTTP/1 private first: N = 3, same session TRUE
+HTTP/2 one field: N = 4, same session TRUE
+HTTP/2 session id first: N = 5, same session TRUE
+HTTP/2 private first: N = 6, same session TRUE
