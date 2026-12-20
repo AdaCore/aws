@@ -19,8 +19,20 @@
 $(CMN_DIR)/src:
 	mkdir -p $(CMN_DIR)/src
 
+#  awsres must run on the host: in a cross build the one found in PATH
+
+ifeq ($(IS_CROSS), true)
+AWSRES ?= awsres
+else
+AWSRES ?= $(KND_DIR)/static/tools/awsres
+endif
+
 gen-templates: $(CMN_DIR)/src
-	$(KND_DIR)/static/tools/awsres \
+ifeq ($(IS_CROSS), true)
+	@command -v $(AWSRES) > /dev/null || \
+	  { echo "$(AWSRES) not found in PATH: a host awsres is needed"; exit 1; }
+endif
+	$(AWSRES) \
 	  -r wsdl2aws_templates \
 	  -o $(CMN_DIR)/src \
 	  *.tad[sb] *.macros
