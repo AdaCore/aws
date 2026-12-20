@@ -230,6 +230,9 @@ install-clean:
 ifneq (,$(wildcard $(TPREFIX)/share/gpr/manifests/aws))
 	-$(GPRINSTALL) $(GPROPTS) --uninstall --prefix=$(TPREFIX) aws
 endif
+ifneq (,$(wildcard $(TPREFIX)/share/gpr/manifests/aws-tools))
+	-$(GPRINSTALL) $(GPROPTS) --uninstall --prefix=$(TPREFIX) aws-tools
+endif
 
 GPRINST_OPTS=-p -f --prefix=$(TPREFIX) \
 	--build-var=LIBRARY_TYPE --build-var=AWS_BUILD
@@ -244,7 +247,7 @@ install-lib-native: ${LIBAWS_TYPES:%=install-libs-%}
 install-tools-native:
 	$(GPRINSTALL) $(GPROPTS) $(GPRINST_OPTS) $(GPR_STATIC) --mode=usage \
 		--build-name=static \
-		--install-name=aws tools/tools.gpr
+		--install-name=aws-tools tools/tools.gpr
 
 install-native: install-clean install-lib-native install-tools-native
 
@@ -258,7 +261,7 @@ install-lib-cross: ${LIBAWS_TYPES:%=install-libs-cross-%}
 install-tools-cross:
 	$(GPRINSTALL) $(GPROPTS)  $(GPRINST_OPTS) --mode=usage \
 		--target=$(TARGET) $(GPROPTS) \
-		--install-name=aws tools/tools.gpr
+		--install-name=aws-tools tools/tools.gpr
 
 install-cross: install-clean install-libs-cross install-tools-cross
 
