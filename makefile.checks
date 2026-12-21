@@ -15,6 +15,12 @@ endif
 endif
 endif
 
+ifneq ($(AWS_LIB), source)
+ifneq ($(AWS_LIB), installed)
+$(error AWS_LIB variable must be set to source or installed)
+endif
+endif
+
 ifeq  ($(ENABLE_SHARED), )
 ENABLE_SHARED=false
 endif

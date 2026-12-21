@@ -69,6 +69,25 @@ ifeq (${ENABLE_SHARED},true)
    LIBAWS_TYPES += relocatable static-pic
 endif
 
+#  The AWS library of the tools (tools/tools.gpr with "aws"): the one of
+#  this tree, found first (-aP comes before GPR_PROJECT_PATH) and built
+#  before them, or the one installed (AWS_LIB=installed: found through
+#  GPR_PROJECT_PATH, not built here). The GPR tools are run on tools.gpr
+#  from its directory: the current directory is searched for the projects
+#  first, here it would be the aws.gpr of the tree.
+
+TOOLS_GPR := cd tools &&
+
+ifeq (${AWS_LIB}, installed)
+TOOLS_GPROPTS :=
+TOOLS_LIB_NATIVE :=
+TOOLS_LIB_CROSS :=
+else
+TOOLS_GPROPTS := -aP$(SRC_DIR)
+TOOLS_LIB_NATIVE := build-lib-native
+TOOLS_LIB_CROSS := build-lib-cross
+endif
+
 #############################################################################
 #  NO NEED TO CHANGE ANYTHING PAST THIS POINT
 #############################################################################
@@ -98,7 +117,8 @@ ALL_OPTIONS	= $(MAKE_OPT) SOCKET="$(SOCKET)" XMLADA="$(XMLADA)" \
 	TARGET="$(TARGET)" IS_CROSS=$(IS_CROSS) GPRINSTALL="$(GPRINSTALL)" \
 	SRC_DIR="$(SRC_DIR)" BLD_DIR="$(BLD_DIR)" PRJ_DIR=$(PRJ_DIR) \
 	TGT_DIR="$(TGT_DIR)" STP_DIR="$(STP_DIR)" KND_DIR="$(KND_DIR)" \
-	CMN_DIR="$(CMN_DIR)" ISOOT="$(ISOOT)" PSEP="$(PSEP)"
+	CMN_DIR="$(CMN_DIR)" ISOOT="$(ISOOT)" PSEP="$(PSEP)" \
+	AWS_LIB="$(AWS_LIB)"
 
 build-doc:
 	echo ""
@@ -150,11 +170,12 @@ ${MODULES_CHECK}: force
 #  build awsres tool as needed by wsdl2aws
 
 build-awsres-tool-native:
-	$(GPRBUILD) -p $(GPROPTS) $(GPR_STATIC) -XTO_BUILD=awsres.adb \
-		tools/tools.gpr
+	$(TOOLS_GPR) $(GPRBUILD) -p $(GPROPTS) $(TOOLS_GPROPTS) $(GPR_STATIC) \
+		-XTO_BUILD=awsres.adb tools.gpr
 
-build-tools-native: gen-templates build-lib-native
-	$(GPRBUILD) -p $(GPROPTS) $(GPR_STATIC) tools/tools.gpr
+build-tools-native: gen-templates $(TOOLS_LIB_NATIVE)
+	$(TOOLS_GPR) $(GPRBUILD) -p $(GPROPTS) $(TOOLS_GPROPTS) $(GPR_STATIC) \
+		tools.gpr
 
 build-libs-%:
 	$(GPRBUILD) -p $(GPROPTS) \
@@ -166,11 +187,15 @@ build-gps-support: build-lib-native
 	$(GPRBUILD) -p $(GPROPTS) $(GPR_STATIC) gps/gps_support.gpr
 	${MAKE} -C gps $(GALL_OPTIONS) after-build
 
+ifeq (${AWS_LIB}, installed)
+build-native: build-tools-native
+else
 build-native: build-tools-native build-gps-support
+endif
 
-build-tools-cross: gen-templates build-lib-cross
-	$(GPRBUILD) -p --target=$(TARGET) $(GPROPTS) \
-		$(GPR_STATIC) tools/tools.gpr
+build-tools-cross: gen-templates $(TOOLS_LIB_CROSS)
+	$(TOOLS_GPR) $(GPRBUILD) -p --target=$(TARGET) $(GPROPTS) \
+		$(TOOLS_GPROPTS) $(GPR_STATIC) tools.gpr
 
 build-libs-cross-%:
 	$(GPRBUILD) -p --target=$(TARGET) $(GPROPTS) \
@@ -212,7 +237,8 @@ clean-libs-%:
 clean-lib-native: ${LIBAWS_TYPES:%=clean-libs-%}
 
 clean-native: clean-lib-native
-	-$(GPRCLEAN) $(GPROPTS) $(GPR_STATIC) tools/tools.gpr
+	-$(TOOLS_GPR) $(GPRCLEAN) $(GPROPTS) $(TOOLS_GPROPTS) $(GPR_STATIC) \
+		tools.gpr
 	-$(GPRCLEAN) $(GPROPTS) $(GPR_STATIC) gps/gps_support.gpr
 
 clean-libs-cross-%:
@@ -233,15 +259,20 @@ endif
 #######################################################################
 #  install
 
+#  AWS_LIB=installed: the library installed is kept (the tools are
+#  installed with it, in the same prefix maybe)
+
 install-clean:
+ifneq (${AWS_LIB}, installed)
 ifneq (,$(wildcard $(TPREFIX)/share/gpr/manifests/aws))
 	-$(GPRINSTALL) $(GPROPTS) --uninstall --prefix=$(TPREFIX) aws
+endif
 endif
 ifneq (,$(wildcard $(TPREFIX)/share/gpr/manifests/aws-tools))
 	-$(GPRINSTALL) $(GPROPTS) --uninstall --prefix=$(TPREFIX) aws-tools
 endif
 
-GPRINST_OPTS=-p -f --prefix=$(TPREFIX) \
+GPRINST_OPTS=-p -f --prefix=$(abspath $(TPREFIX)) \
 	--build-var=LIBRARY_TYPE --build-var=AWS_BUILD
 
 install-libs-%:
@@ -252,11 +283,15 @@ install-libs-%:
 install-lib-native: ${LIBAWS_TYPES:%=install-libs-%}
 
 install-tools-native:
-	$(GPRINSTALL) $(GPROPTS) $(GPRINST_OPTS) $(GPR_STATIC) --mode=usage \
-		--build-name=static \
-		--install-name=aws-tools tools/tools.gpr
+	$(TOOLS_GPR) $(GPRINSTALL) $(GPROPTS) $(TOOLS_GPROPTS) $(GPRINST_OPTS) \
+		$(GPR_STATIC) --mode=usage --build-name=static \
+		--install-name=aws-tools tools.gpr
 
+ifeq (${AWS_LIB}, installed)
+install-native: install-clean install-tools-native
+else
 install-native: install-clean install-lib-native install-tools-native
+endif
 
 install-libs-cross-%:
 	$(GPRINSTALL) $(GPROPTS) $(GPRINST_OPTS) \
@@ -266,11 +301,15 @@ install-libs-cross-%:
 install-lib-cross: ${LIBAWS_TYPES:%=install-libs-cross-%}
 
 install-tools-cross:
-	$(GPRINSTALL) $(GPROPTS)  $(GPRINST_OPTS) --mode=usage \
-		--target=$(TARGET) $(GPROPTS) \
-		--install-name=aws-tools tools/tools.gpr
+	$(TOOLS_GPR) $(GPRINSTALL) $(GPROPTS) $(TOOLS_GPROPTS) $(GPRINST_OPTS) \
+		--mode=usage --target=$(TARGET) $(GPROPTS) \
+		--install-name=aws-tools tools.gpr
 
-install-cross: install-clean install-libs-cross install-tools-cross
+ifeq (${AWS_LIB}, installed)
+install-cross: install-clean install-tools-cross
+else
+install-cross: install-clean install-lib-cross install-tools-cross
+endif
 
 ifeq (${IS_CROSS}, true)
 install: install-cross
@@ -347,6 +386,7 @@ gen_setup: setup_dir
 	echo "ZLIB=$(ZLIB)" >> $(MSETUP)
 	echo "XMLADA=$(XMLADA)" >> $(MSETUP)
 	echo "LAL=$(LAL)" >> $(MSETUP)
+	echo "AWS_LIB=$(AWS_LIB)" >> $(MSETUP)
 	echo "NETLIB=$(NETLIB)" >> $(MSETUP)
 	echo "SOCKET=$(SOCKET)" >> $(MSETUP)
 	echo "SSL_DYNAMIC=$(SSL_DYNAMIC)" >> $(MSETUP)
