@@ -17,6 +17,11 @@ Then to build AWS:
 For information about all possible settings, look at make's variables in
 makefile.conf.
 
+The tools can also be built with an AWS library already installed (found
+through GPR_PROJECT_PATH), the library is then not compiled again:
+
+   $ make AWS_LIB=installed setup build install
+
 Note that you can find more information about the build procedure in the AWS
 User's Guide.
 

@@ -106,9 +106,12 @@ class AWSTestsuite(Testsuite):
         self.env.add_search_path("PYTHONPATH", script_directory)
 
         if self.env.options.from_build_dir:
-            os.environ["ADA_PROJECT_PATH"] = os.getcwd()
             # Read makefile.setup to set proper build environment
             c = MakeVar(str(build_dir.joinpath("makefile.setup")))
+            # The AWS library of the tree (regtests/aws.gpr), or the one
+            # installed (AWS_LIB=installed: found through GPR_PROJECT_PATH)
+            if c.get("AWS_LIB", "installed", "yes", "no") == "no":
+                os.environ["ADA_PROJECT_PATH"] = os.getcwd()
             os.environ["PRJ_BUILD"] = c.get("DEBUG", "true", "Debug", "Release")
             os.environ["PRJ_XMLADA"] = c.get("XMLADA", "true", "Installed", "Disabled")
             os.environ["PRJ_LAL"] = c.get("LAL", "true", "Installed", "Disabled")

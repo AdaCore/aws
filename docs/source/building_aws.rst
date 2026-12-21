@@ -161,6 +161,33 @@ For example, to build on VxWorks::
 Note that on cross-environment one need to build the demos
 manually. See demos/README.
 
+.. _Building_the_tools_with_an_installed_AWS:
+
+Building the tools with an installed AWS
+========================================
+
+.. index:: Building
+.. index:: AWS_LIB
+
+By default `make build` builds the `AWS` library and then the
+tools (`awsres`, `wsdl2aws`, `ada2wsdl`...) with it, and
+`make install` installs both. It is also possible to build and install
+the library first, then to build the tools with the library installed:
+the library is then not compiled again for the tools. The `AWS_LIB`
+variable selects the library of the tools: `source` (the default) for
+the library of the tree, `installed` for the library already
+installed, found through `GPR_PROJECT_PATH` (its static build is
+used)::
+
+  $ make setup build install
+  $ make AWS_LIB=installed setup
+  $ make build install
+
+With `AWS_LIB=installed`, `make build` builds the tools only and
+`make install` installs them, keeping the library installed. The
+regression tests (`make run_regtests`) then use the installed library
+too.
+
 .. _Demos:
 
 Demos

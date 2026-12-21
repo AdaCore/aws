@@ -22,8 +22,15 @@ endif
 
 GENERATOR := $(SRC_DIR)/regtests/gen_system_tags.py
 
-# Add project path to generated project files
+# Add project path to generated project files, and the root of the tree
+# for the AWS library of the tree. With AWS_LIB=installed the tests use the
+# AWS library installed (found through GPR_PROJECT_PATH): the aws.gpr of
+# the tree must not be found first.
+ifeq ($(AWS_LIB), installed)
+GPR_PROJECT_PATH := $(PRJ_DIR)$(PSEP)$(GPR_PROJECT_PATH)
+else
 GPR_PROJECT_PATH := $(SRC_DIR)$(PSEP)$(PRJ_DIR)$(PSEP)$(GPR_PROJECT_PATH)
+endif
 export GPR_PROJECT_PATH
 
 build:
