@@ -49,7 +49,9 @@ procedure Upload_Disconnect is
 
    function Wait_For (Count : Natural) return Boolean;
    --  Wait (at most 10 seconds) for Count files in the upload directory,
-   --  returns True if reached.
+   --  returns True if reached. The server can remove a file while the
+   --  directory is being read, in this case Ada.Directories can raise
+   --  Name_Error or Use_Error and the directory is read again.
 
    --------
    -- CB --
@@ -90,9 +92,14 @@ procedure Upload_Disconnect is
    function Wait_For (Count : Natural) return Boolean is
    begin
       for K in 1 .. 100 loop
-         if Files = Count then
-            return True;
-         end if;
+         begin
+            if Files = Count then
+               return True;
+            end if;
+         exception
+            when Directories.Name_Error | Directories.Use_Error =>
+               null;
+         end;
 
          delay 0.1;
       end loop;
