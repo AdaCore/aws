@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2012-2024, AdaCore                     --
+--                     Copyright (C) 2012-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -213,6 +213,11 @@ private
 
    procedure Watch (WebSocket : in out Object_Class)
      with Pre => WebSocket /= No_Object;
-   --  Watched WebSocket for incoming data
+   --  Watched WebSocket for incoming data. This must be called when the
+   --  underlying socket has been taken from the HTTP server, the WebSocket
+   --  is now the owner of this socket.
+
+   procedure Unregister (WebSocket : Object'Class);
+   --  Remove WebSocket from the registry, does nothing if not registered
 
 end AWS.Net.WebSocket.Registry;

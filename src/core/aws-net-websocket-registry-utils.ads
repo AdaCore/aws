@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                       Copyright (C) 2014, AdaCore                        --
+--                     Copyright (C) 2014-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -38,5 +38,8 @@ package AWS.Net.WebSocket.Registry.Utils is
 
    procedure Watch (WebSocket : in out Object_Class) with
      Pre => WebSocket /= No_Object;
+
+   procedure Unregister (WebSocket : Object'Class);
+   --  Remove WebSocket from the registry, does nothing if not registered
 
 end AWS.Net.WebSocket.Registry.Utils;

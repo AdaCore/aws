@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2012-2024, AdaCore                     --
+--                     Copyright (C) 2012-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -221,6 +221,8 @@ package body AWS.Net.WebSocket is
          new Unchecked_Deallocation (Internal_State, Internal_State_Access);
       procedure Unchecked_Free is
          new Unchecked_Deallocation (Protocol_State, Protocol_State_Access);
+      Owns_Socket : constant Boolean :=
+                      Socket.State /= null and then Socket.State.Owns_Socket;
    begin
       Unchecked_Free (Socket.State);
 
@@ -232,7 +234,8 @@ package body AWS.Net.WebSocket is
       if Socket.Connection /= null then
          --  Also closes Socket.Socket, since it is shared
          Unchecked_Free (Socket.Connection);
-      else
+
+      elsif Owns_Socket then
          Free (Socket.Socket);
       end if;
 
@@ -328,7 +331,8 @@ package body AWS.Net.WebSocket is
                    new Internal_State'
                      (Kind          => Unknown,
                       Errno         => Interfaces.Unsigned_16'Last,
-                      Last_Activity => Calendar.Clock),
+                      Last_Activity => Calendar.Clock,
+                      Owns_Socket   => False),
                  P_State  => new Protocol_State'(State => Protocol),
                  Mem_Sock => null,
                  In_Mem   => False);

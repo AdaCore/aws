@@ -2576,6 +2576,10 @@ package body AWS.Server.HTTP_Utils is
 
                   exception
                      when E : others =>
+                        --  The WebSocket may have been registered already
+
+                        Net.WebSocket.Registry.Utils.Unregister (WS);
+
                         Send_WebSocket_Handshake_Error
                           (Messages.S403,
                            Exception_Message (E));
