@@ -42,6 +42,7 @@ with AWS.Log;
 with AWS.Messages;
 with AWS.MIME;
 with AWS.Net.Buffered;
+with AWS.Net.Std;
 with AWS.Parameters;
 with AWS.Resources.Streams.Memory;
 with AWS.Response.Set;
@@ -977,12 +978,8 @@ is
       Last     : Stream_Element_Offset;
       Left     : Duration;
    begin
-      --  The sending side of a TLS connection cannot be closed alone with all
-      --  the TLS implementations.
-
-      if Sock.Is_Secure then
-         return;
-      end if;
+      --  On a secure connection this also sends the TLS close_notify alert
+      --  (RFC 8446 6.1).
 
       Sock.Shutdown (Net.Shut_Write);
 
@@ -994,9 +991,12 @@ is
                          ([Net.Input => True, Net.Output => False], Left)
                            (Net.Input);
 
-         --  Socket_Error is raised when the connection is closed by the client
+         --  The data are discarded, so they are read from the plain socket
+         --  even on a secure connection: there is no need to decrypt them and
+         --  an incomplete TLS record cannot block the line. Socket_Error is
+         --  raised when the connection is closed by the client.
 
-         Sock.Receive (Buffer, Last);
+         Net.Std.Receive (Net.Std.Socket_Type (Sock.all), Buffer, Last);
       end loop;
 
    exception

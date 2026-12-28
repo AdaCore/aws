@@ -1,0 +1,9 @@
+answer without keep-alive
+   PING frames sent
+   DATA, length 3
+   GOAWAY, error 0
+   closed by the server: TRUE
+connection error
+   PING frames sent
+   GOAWAY, error 1
+   closed by the server: TRUE
