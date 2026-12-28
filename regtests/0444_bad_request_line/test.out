@@ -1,0 +1,14 @@
+HTTP/2 activated
+request line without target
+   HTTP/1 400
+HTTP/1.0 request line without target
+   HTTP/1 400
+invalid connection preface
+   HTTP/2 GOAWAY C_PROTOCOL_ERROR
+valid request line
+   HTTP/1 200
+HTTP/2 not activated
+request line without target
+   HTTP/1 400
+invalid connection preface
+   HTTP/1 400

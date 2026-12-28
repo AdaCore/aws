@@ -38,6 +38,7 @@ with AWS.Headers.Values;
 with AWS.HTTP2.Connection;
 with AWS.HTTP2.Frame.GoAway;
 with AWS.HTTP2.Frame.List;
+with AWS.HTTP2.Frame.RST_Stream;
 with AWS.HTTP2.Message;
 with AWS.HTTP2.Stream;
 with AWS.Messages;
@@ -130,19 +131,32 @@ package body AWS.Client.HTTP_Utils is
    procedure Next_Stream_Id (Connection : in out HTTP_Connection);
    --  Update client's stream-id to next value
 
+   function Create_H2_Stream
+     (Connection : HTTP_Connection;
+      Ctx        : Server.Context.Object;
+      Id         : HTTP2.Stream_Id) return HTTP2.Stream.Object;
+   --  Create a stream with the initial flow-control windows from the server
+   --  settings for the data sent and from the client settings for the data
+   --  received (RFC 7540 6.9.2).
+
    procedure Get_H2_Frame
      (Connection : in out HTTP_Connection;
       Ctx        : in out Server.Context.Object;
       Stream     : in out HTTP2.Stream.Object;
-      Result     : out Response.Data);
-   --  Process incoming HTTP/2 frame
+      Result     : out Response.Data;
+      Expected   : HTTP2.Stream_Id := 0);
+   --  Process incoming HTTP/2 frame. If Expected is not 0, frames for any
+   --  other stream are ignored.
 
    procedure Send_H2_Request
      (Connection : in out HTTP_Connection;
       Ctx        : in out Server.Context.Object;
       Stream     : in out HTTP2.Stream.Object;
-      Request    : in out HTTP2.Message.Object);
-   --  Send H2 request
+      Request    : in out HTTP2.Message.Object;
+      Result     : out Response.Data);
+   --  Send H2 request. Result is empty unless the server has terminated the
+   --  connection (GOAWAY) while the request was being sent, in which case it
+   --  contains the corresponding response and no response must be read.
 
    procedure Get_H2_Response
      (Connection : in out HTTP_Connection;
@@ -262,11 +276,20 @@ package body AWS.Client.HTTP_Utils is
       Connection.Socket := Sock;
 
       Connection.H2_Preface_Sent := False;
+      Connection.H2_GoAway       := False;
+      Connection.H2_Stream_Id    := 1;
 
-      --  Set default HTTP2 connection settings
+      --  Set default HTTP2 connection settings. The connection object is reset
+      --  first as the flow-control windows of a previous connection must not
+      --  be kept: each new connection starts with the initial window (RFC
+      --  9113 6.9.2).
+
+      Connection.H2_Connection := HTTP2.Connection.Empty;
 
       Connection.H2_Settings := HTTP_Utils.Get_Settings (Connection.Config);
-      HTTP2.Connection.Set (Connection.H2_Connection, Connection.H2_Settings);
+      HTTP2.Connection.Set
+        (Connection.H2_Connection, Connection.H2_Settings,
+         From => HTTP2.Connection.Local);
       Connection.Enc_Table.Clear;
       Connection.Dec_Table.Clear;
 
@@ -400,6 +423,23 @@ package body AWS.Client.HTTP_Utils is
          raise Connection_Error with Exceptions.Exception_Message (E);
    end Connect;
 
+   ----------------------
+   -- Create_H2_Stream --
+   ----------------------
+
+   function Create_H2_Stream
+     (Connection : HTTP_Connection;
+      Ctx        : Server.Context.Object;
+      Id         : HTTP2.Stream_Id) return HTTP2.Stream.Object is
+   begin
+      return HTTP2.Stream.Create
+        (Connection.Socket, Id,
+         Window_Size         =>
+           Ctx.Settings.Initial_Window_Size (HTTP2.Connection.Peer),
+         Receive_Window_Size =>
+           Ctx.Settings.Initial_Window_Size (HTTP2.Connection.Local));
+   end Create_H2_Stream;
+
    --------------------------------------
    -- Decrement_Authentication_Attempt --
    --------------------------------------
@@ -471,18 +511,47 @@ package body AWS.Client.HTTP_Utils is
      (Connection : in out HTTP_Connection;
       Ctx        : in out Server.Context.Object;
       Stream     : in out HTTP2.Stream.Object;
-      Result     : out Response.Data)
+      Result     : out Response.Data;
+      Expected   : HTTP2.Stream_Id := 0)
    is
       use AWS.HTTP2;
+      use type HTTP2.Frame.Kind_Type;
       Frame   : constant HTTP2.Frame.Object'Class :=
                   HTTP2.Frame.Read (Connection.Socket.all, Ctx.Settings.all);
       Answers : HTTP2.Frame.List.Object;
       Error   : Error_Codes := C_No_Error;
       Add_FC  : Integer     := 0;
+
+      procedure Check_Header_Block_Size (Error : Error_Codes);
+      --  A header block larger than the client maximum header list size is
+      --  not processed, the connection can't be used anymore (RFC 7540
+      --  10.5.1).
+
+      -----------------------------
+      -- Check_Header_Block_Size --
+      -----------------------------
+
+      procedure Check_Header_Block_Size (Error : Error_Codes) is
+      begin
+         if Error = C_Enhance_Your_CALM then
+            raise HTTP2.Protocol_Error with "header block too large";
+         end if;
+      end Check_Header_Block_Size;
+
    begin
       Response.Set.Mode (Result, Response.No_Data);
 
-      if Frame.Stream_Id = 0 then
+      if Frame.Kind = HTTP2.Frame.K_Invalid then
+         --  A frame of an unknown type is ignored and discarded, its payload
+         --  has been skipped when reading it (RFC 7540 4.1 and 5.5). A too
+         --  large frame has not been read and the connection can't be used
+         --  anymore.
+
+         if not Frame.Is_Valid (Ctx.Settings.all, Error) then
+            raise HTTP2.Protocol_Error with "frame too large";
+         end if;
+
+      elsif Frame.Stream_Id = 0 then
          case Frame.Kind is
             when HTTP2.Frame.K_GoAway =>
                declare
@@ -504,6 +573,32 @@ package body AWS.Client.HTTP_Utils is
                            Message_Body =>
                              (if G.Has_Data then G.Data else ""));
                      end if;
+
+                     --  The connection is terminated by the server, no new
+                     --  stream must be opened on it (RFC 7540 6.8). The
+                     --  next request will open a new connection.
+
+                     Disconnect (Connection);
+
+                  else
+                     --  Graceful shutdown, the server may still answer the
+                     --  current request but no new stream must be opened on
+                     --  this connection (RFC 7540 6.8). The connection is
+                     --  closed once the response has been received.
+
+                     Connection.H2_GoAway := True;
+
+                     --  The current request stream is above the last stream
+                     --  that the server will process, so no response will
+                     --  be received for it. As the request has not been
+                     --  processed it is safe to retry it on a new connection
+                     --  (RFC 7540 6.8 and 8.1.4), this is done by the callers
+                     --  depending on the connection retry setting.
+
+                     if Expected /= 0 and then G.Last_Stream_Id < Expected then
+                        raise Connection_Error
+                          with "request not processed by the server (GOAWAY)";
+                     end if;
                   end if;
                end;
 
@@ -523,11 +618,56 @@ package body AWS.Client.HTTP_Utils is
                end loop;
          end case;
 
+      elsif Expected /= 0 and then Frame.Stream_Id /= Expected then
+         --  A frame for another stream, this is for example a RST_STREAM
+         --  sent by the server to stop an upload after having sent the
+         --  response of a previous request. Ignore it.
+
+         Debug_Message
+           ("< ", "ignore frame " & Frame.Kind'Img
+            & " for stream" & Frame.Stream_Id'Img);
+
+         --  The header block of an ignored HEADERS frame must still be
+         --  decoded to keep the header compression state (RFC 7540 4.3). The
+         --  CONTINUATION frames of the block must immediately follow (RFC
+         --  9113 6.10).
+
+         if Frame.Kind = HTTP2.Frame.K_Headers then
+            declare
+               Discarded : HTTP2.Stream.Object :=
+                             Create_H2_Stream
+                               (Connection, Ctx, Frame.Stream_Id);
+               End_Headers : Boolean :=
+                               Frame.Has_Flag (HTTP2.Frame.End_Headers_Flag);
+            begin
+               Discarded.Received_Frame (Ctx, Frame, Error);
+               Check_Header_Block_Size (Error);
+
+               while not End_Headers loop
+                  declare
+                     Next : constant HTTP2.Frame.Object'Class :=
+                              HTTP2.Frame.Read
+                                (Connection.Socket.all, Ctx.Settings.all);
+                  begin
+                     if Next.Kind /= HTTP2.Frame.K_Continuation
+                       or else Next.Stream_Id /= Frame.Stream_Id
+                     then
+                        raise HTTP2.Protocol_Error
+                          with "CONTINUATION frame expected";
+                     end if;
+
+                     Discarded.Received_Frame (Ctx, Next, Error);
+                     Check_Header_Block_Size (Error);
+                     End_Headers :=
+                       Next.Has_Flag (HTTP2.Frame.End_Headers_Flag);
+                  end;
+               end loop;
+            end;
+         end if;
+
       else
          if not Stream.Is_Defined then
-            Stream := HTTP2.Stream.Create
-              (Connection.Socket, Frame.Stream_Id,
-               Ctx.Settings.Initial_Window_Size);
+            Stream := Create_H2_Stream (Connection, Ctx, Frame.Stream_Id);
 
             if Connection.H2_Stream_Id < Frame.Stream_Id then
                Connection.H2_Stream_Id := Frame.Stream_Id;
@@ -539,6 +679,35 @@ package body AWS.Client.HTTP_Utils is
             Frame.Stream_Id'Img & Stream.Identifier'Img);
 
          Stream.Received_Frame (Ctx, Frame, Error);
+         Check_Header_Block_Size (Error);
+
+         --  The stream has been reset by the server before the response was
+         --  complete, no more frames will be received for it.
+
+         if Frame.Kind = HTTP2.Frame.K_RST_Stream
+           and then not Stream.Is_Message_Ready
+         then
+            declare
+               Code : constant Error_Codes :=
+                        HTTP2.Frame.RST_Stream.Object (Frame).Error;
+            begin
+               if Code = C_Refused_Stream then
+                  --  The request has not been processed, it can be retried
+                  --  on a new connection (RFC 7540 8.1.4) depending on the
+                  --  connection Retry setting.
+
+                  raise Connection_Error
+                    with "request refused by the server (RST_STREAM)";
+
+               else
+                  Result := Response.Build
+                    (Status_Code  => Messages.S500,
+                     Content_Type => "text/plain",
+                     Message_Body => "stream reset by the server, error "
+                                     & Code'Image);
+               end if;
+            end;
+         end if;
       end if;
    end Get_H2_Frame;
 
@@ -552,22 +721,33 @@ package body AWS.Client.HTTP_Utils is
       Stream     : in out HTTP2.Stream.Object;
       Result     : out Response.Data)
    is
+      Expected   : constant HTTP2.Stream_Id :=
+                     (if Stream.Is_Defined then Stream.Identifier else 0);
       Keep_Alive : Boolean;
    begin
       Connection.Socket.Set_Timeout (Connection.Timeouts.Receive);
 
       Response.Set.Clear (Result);
 
-      Stream := HTTP2.Stream.Undefined;
+      --  The request stream is kept, part or all of the response may have
+      --  already been received while sending the request body (see
+      --  Send_H2_Request).
 
       --  Read response frames
 
       while not Stream.Is_Message_Ready loop
-         Get_H2_Frame (Connection, Ctx, Stream, Result);
+         Get_H2_Frame (Connection, Ctx, Stream, Result, Expected);
          exit when not Response.Is_Empty (Result);
       end loop;
 
       if Stream.Is_Message_Ready then
+         --  A response with a header list larger than the client limit can
+         --  be discarded (RFC 7540 10.5.1).
+
+         if Stream.Headers_Too_Large then
+            raise Protocol_Error with "response header list too large";
+         end if;
+
          --  Set headers into Answer
 
          Response.Set.Headers (Result, Stream.Headers);
@@ -613,7 +793,7 @@ package body AWS.Client.HTTP_Utils is
             end if;
          end;
 
-         if not Connection.Persistent then
+         if not Connection.Persistent or else Connection.H2_GoAway then
             Disconnect (Connection);
          end if;
       end if;
@@ -656,7 +836,9 @@ package body AWS.Client.HTTP_Utils is
 
       declare
          TE     : constant String  :=
-                    Response.Header (Result, Messages.Transfer_Encoding_Token);
+                    AWS.Headers.Get_Values
+                      (Response.Header (Result),
+                       Messages.Transfer_Encoding_Token);
          CT_Len : constant Response.Content_Length_Type :=
                     Response.Content_Length (Result);
       begin
@@ -672,7 +854,7 @@ package body AWS.Client.HTTP_Utils is
             Connection.Transfer := Content_Length;
             Connection.Length   := 0;
 
-         elsif TE = "chunked" then
+         elsif Messages.Is_Chunked (TE) then
 
             --  A chuncked message is written on the stream as list of data
             --  chunk. Each chunk has the following format:
@@ -689,7 +871,12 @@ package body AWS.Client.HTTP_Utils is
             Connection.Transfer := Chunked;
             Connection.Length   := 0;
 
-         elsif CT_Len = Response.Undefined_Length then
+         elsif TE /= "" or else CT_Len = Response.Undefined_Length then
+            --  Without a length, or if the chunked transfer coding is not
+            --  the final coding, the body is read until the connection is
+            --  closed by the server (RFC 9112 6.3). A Transfer-Encoding
+            --  header overrides the Content-Length header.
+
             Connection.Transfer := Until_Close;
 
          else
@@ -800,20 +987,21 @@ package body AWS.Client.HTTP_Utils is
 
       --  Create frames and send them
 
-      Stream := HTTP2.Stream.Create
-        (Connection.Socket,
-         Connection.H2_Stream_Id, Ctx.Settings.Initial_Window_Size);
+      Stream := Create_H2_Stream (Connection, Ctx, Connection.H2_Stream_Id);
 
       Next_Stream_Id (Connection);
 
       Request := HTTP2.Message.Create
         (Connection.F_Headers, Data, Stream.Identifier);
 
-      Send_H2_Request (Connection, Ctx, Stream, Request);
+      Send_H2_Request (Connection, Ctx, Stream, Request, Result);
 
-      --  Get response
+      --  Get response, unless the connection has been terminated by the
+      --  server while sending the request.
 
-      Get_H2_Response (Connection, Ctx, Stream, Result);
+      if Response.Is_Empty (Result) then
+         Get_H2_Response (Connection, Ctx, Stream, Result);
+      end if;
 
       Decrement_Authentication_Attempt
         (Connection, Auth_Attempts, Auth_Is_Over);
@@ -1152,9 +1340,8 @@ package body AWS.Client.HTTP_Utils is
 
             --  Create frames and send them
 
-            Stream := HTTP2.Stream.Create
-              (Connection.Socket,
-               Connection.H2_Stream_Id, Ctx.Settings.Initial_Window_Size);
+            Stream := Create_H2_Stream
+              (Connection, Ctx, Connection.H2_Stream_Id);
 
             Next_Stream_Id (Connection);
 
@@ -1210,11 +1397,14 @@ package body AWS.Client.HTTP_Utils is
 
             Request.Append_Body (Pref_Suf & Boundary & Pref_Suf & CRLF);
 
-            Send_H2_Request (Connection, Ctx, Stream, Request);
+            Send_H2_Request (Connection, Ctx, Stream, Request, Result);
 
-            --  Get response
+            --  Get response, unless the connection has been terminated by
+            --  the server while sending the request.
 
-            Get_H2_Response (Connection, Ctx, Stream, Result);
+            if Response.Is_Empty (Result) then
+               Get_H2_Response (Connection, Ctx, Stream, Result);
+            end if;
 
             Decrement_Authentication_Attempt
               (Connection, Auth_Attempts, Auth_Is_Over);
@@ -1606,9 +1796,8 @@ package body AWS.Client.HTTP_Utils is
 
             --  Create frames and send them
 
-            Stream := HTTP2.Stream.Create
-              (Connection.Socket,
-               Connection.H2_Stream_Id, Ctx.Settings.Initial_Window_Size);
+            Stream := Create_H2_Stream
+              (Connection, Ctx, Connection.H2_Stream_Id);
 
             Next_Stream_Id (Connection);
 
@@ -1685,11 +1874,14 @@ package body AWS.Client.HTTP_Utils is
 
             Request.Append_Body (Pref_Suf & Boundary & Pref_Suf & CRLF);
 
-            Send_H2_Request (Connection, Ctx, Stream, Request);
+            Send_H2_Request (Connection, Ctx, Stream, Request, Result);
 
-            --  Get response
+            --  Get response, unless the connection has been terminated by
+            --  the server while sending the request.
 
-            Get_H2_Response (Connection, Ctx, Stream, Result);
+            if Response.Is_Empty (Result) then
+               Get_H2_Response (Connection, Ctx, Stream, Result);
+            end if;
 
             Decrement_Authentication_Attempt
               (Connection, Auth_Attempts, Auth_Is_Over);
@@ -2001,6 +2193,43 @@ package body AWS.Client.HTTP_Utils is
          end if;
       end loop;
    end Read_Body;
+
+   -----------------------
+   -- Read_Error_Body --
+   -----------------------
+
+   procedure Read_Error_Body
+     (Connection : HTTP_Connection;
+      Result     : in out Response.Data)
+   is
+      Answer : Response.Data;
+   begin
+      --  In streaming mode Get_Response reads the response header only and
+      --  leaves the body on the socket. Note that Transfer is set to None by
+      --  Get_Response once the body is read and to End_Response by Read_Some
+      --  as soon as all the data is read.
+
+      if Connection.Transfer /= None
+        and then Connection.Transfer /= End_Response
+      then
+         begin
+            Read_Body (Connection.Self.all, Answer, Store => True);
+         exception
+            when E : Net.Socket_Error =>
+               --  We are reading the body of an error response, do not mask
+               --  the error status code with a socket error, just keep what
+               --  has been read so far.
+
+               Debug_Exception (E);
+         end;
+
+         declare
+            Data : constant String := Response.Message_Body (Answer);
+         begin
+            Response.Set.Append_Body (Result, Data);
+         end;
+      end if;
+   end Read_Error_Body;
 
    -----------------------
    -- Read_Parse_Header --
@@ -2431,6 +2660,10 @@ package body AWS.Client.HTTP_Utils is
                   HTTP2.Connection.Set
                     (Connection.H2_Connection,
                      HTTP2.Frame.Settings.Values (S_Frame));
+
+                  --  Acknowledge the server settings (RFC 7540 6.5.3)
+
+                  HTTP2.Frame.Settings.Ack.Send (Connection.Socket.all);
                end if;
             end;
          end if;
@@ -2447,11 +2680,14 @@ package body AWS.Client.HTTP_Utils is
      (Connection : in out HTTP_Connection;
       Ctx        : in out Server.Context.Object;
       Stream     : in out HTTP2.Stream.Object;
-      Request    : in out HTTP2.Message.Object)
+      Request    : in out HTTP2.Message.Object;
+      Result     : out Response.Data)
    is
       use all type HTTP2.Frame.Kind_Type;
-      Result : Response.Data;
+      use type HTTP2.Stream.State_Kind;
    begin
+      Response.Set.Mode (Result, Response.No_Data);
+
       All_Frames : loop
          for F of Request.To_Frames (Ctx, Stream) loop
             Stream.Send_Frame (F);
@@ -2467,9 +2703,35 @@ package body AWS.Client.HTTP_Utils is
          while Ctx.Settings.Flow_Control_Window <= 0
            or else Stream.Flow_Control_Window <= 0
          loop
-            Get_H2_Frame (Connection, Ctx, Stream, Result);
+            Get_H2_Frame
+              (Connection, Ctx, Stream, Result, Stream.Identifier);
+
+            --  The server may answer before the whole body is sent, for
+            --  example if the upload size limit is exceeded, and reset the
+            --  stream. It may also terminate the connection with a GOAWAY
+            --  frame which is then mapped into Result. Stop sending the body
+            --  in these cases.
+
+            exit All_Frames when Stream.Is_Message_Ready
+              or else Stream.State = HTTP2.Stream.Closed
+              or else not Response.Is_Empty (Result);
          end loop;
       end loop All_Frames;
+
+      --  The complete response has been received before the whole request
+      --  body has been sent and the server has not reset the stream. The
+      --  rest of the body is not sent, reset the stream to close the request
+      --  side, otherwise the stream would stay open on the server (RFC 7540
+      --  5.1 and 8.1).
+
+      if Stream.Is_Message_Ready
+        and then Stream.State = HTTP2.Stream.Half_Closed_Remote
+      then
+         Stream.Send_Frame
+           (HTTP2.Frame.RST_Stream.Create
+              (Error     => HTTP2.C_No_Error,
+               Stream_Id => Stream.Identifier));
+      end if;
    end Send_H2_Request;
 
    ------------------

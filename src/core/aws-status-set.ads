@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2024, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -36,6 +36,19 @@ package AWS.Status.Set is
 
    use type Net.Socket_Access;
 
+   Message_Framing_Error : exception;
+   --  Raised when the framing of a request message is invalid, for example
+   --  an invalid Content-Length header (RFC 9112 6.3). The length of the
+   --  message cannot be determined, the server must answer with a 400 status
+   --  and close the connection.
+
+   function Content_Length_Value
+     (Value : String) return Stream_Element_Offset;
+   --  Returns the length from a Content-Length header value, or -1 if the
+   --  value is not valid. The value must be a number, a list of the same
+   --  number (from several headers or a comma separated list) is accepted
+   --  (RFC 9110 8.6).
+
    procedure Reset (D : in out Data) with
      Post => Socket (D) = null;
    --  Reset the status data for a new use
@@ -52,15 +65,23 @@ package AWS.Status.Set is
 
    procedure Read_Header (Socket : Net.Socket_Type'Class; D : in out Data);
    --  Read all header data from the socket and fill the appropriate
-   --  data's fields.
+   --  data's fields. Raises Message_Framing_Error if the Content-Length
+   --  header is invalid.
 
    procedure Headers (D : in out Data; Headers : AWS.Headers.List);
 
    procedure Read_Body
-     (Socket   : Net.Socket_Type'Class;
-      D        : in out Data;
-      Boundary : String := "");
-   --  Read message body from the socket and fill the appropriate data's field
+     (Socket            : Net.Socket_Type'Class;
+      D                 : in out Data;
+      Bytes_Remaining   : in out Stream_Element_Offset;
+      Upload_Size_Limit : Stream_Element_Count;
+      Boundary          : String := "");
+   --  Read message body from the socket and fill the appropriate data's field.
+   --  Bytes_Remaining is decremented by the number of bytes read and
+   --  Upload_Size_Limit_Error is raised if it becomes negative or if the
+   --  decoded size of the body is above Upload_Size_Limit. Upload_Size_Limit
+   --  is the initial value of the counter, it is used to report the number of
+   --  bytes received in the exception message.
 
    procedure Append_Body
      (D      : in out Data;
@@ -69,6 +90,23 @@ package AWS.Status.Set is
    --  Append data to the message body. If Trim is set to True the unused
    --  memory space in body's buffer is released. Ideally Trim should be
    --  set to True only when appending the last chunk of data.
+
+   procedure Decoded_Size_Limit
+     (D     : in out Data;
+      Limit : Stream_Element_Offset);
+   --  Set the maximum decoded size of a compressed message body (Content-
+   --  Encoding gzip), Upload_Size_Limit_Error is raised when appending data
+   --  to the body makes its decoded size above Limit. The decoding is checked
+   --  on each decoded block and stopped as soon as Limit is exceeded. Limit
+   --  set to Resources.Undefined_Length means no limit. Nothing is done if
+   --  the message body is not compressed.
+
+   procedure Flush_Body (D : in out Data);
+   --  Complete the decoding of a compressed message body (Content-Encoding
+   --  gzip), to be called once the whole body has been appended. The limit
+   --  set by Decoded_Size_Limit is checked on the remaining decoded data,
+   --  Upload_Size_Limit_Error is raised if exceeded. Nothing is done if the
+   --  message body is not compressed.
 
    procedure Keep_Alive (D : in out Data; Flag : Boolean) with
      Post => Status.Keep_Alive (D) = Flag;
@@ -154,6 +192,11 @@ package AWS.Status.Set is
      (D : in out Data; Attachments : AWS.Attachments.List);
    --  Adds a list of Attachments to D
 
+   procedure Clear_Attachments (D : in out Data);
+   --  Clear all attachments from the status and delete the corresponding
+   --  files. This must only be used for the attachments received by the
+   --  server whose files have been created in the upload directory.
+
    procedure Authenticate
      (D                      : in out Data;
       Authorization_Mode     : Authorization_Type;
@@ -168,9 +211,14 @@ package AWS.Status.Set is
 
    procedure Protocol (D : in out Data; State : Protocol_State);
 
+   function Is_Chunked (D : Data) return Boolean;
+   --  Returns True if the chunked transfer coding is the final coding of the
+   --  Transfer-Encoding header(s) of the request (RFC 9112 6.1).
+
    procedure Update_Data_From_Header (D : in out Data);
    --  Update some Data fields from the internal Data header container.
    --  The Update_Data_From_Header should be called after the complete
-   --  header parsing.
+   --  header parsing. Raises Message_Framing_Error if the Content-Length
+   --  header is invalid.
 
 end AWS.Status.Set;

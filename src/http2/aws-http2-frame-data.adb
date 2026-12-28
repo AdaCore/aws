@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2021-2024, AdaCore                     --
+--                     Copyright (C) 2021-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -145,8 +145,11 @@ package body AWS.HTTP2.Frame.Data is
               Stream_Element_Count (Header.Header.H.Length);
    begin
       return O : Object := (Header with Data => <>) do
+         --  A DATA frame can be empty, for example to end the stream
+
+         O.Data.S := new Stream_Element_Array (1 .. Len);
+
          if Len > 0 then
-            O.Data.S := new Stream_Element_Array (1 .. Len);
             Net.Buffered.Read (Sock, O.Data.S.all);
          end if;
       end return;
@@ -179,12 +182,18 @@ package body AWS.HTTP2.Frame.Data is
      (Self : Object; Settings : Connection.Object) return Error_Codes is
 
    begin
+      --  The padding is invalid if its length is not below the length of
+      --  the frame payload (RFC 7540 6.1), the payload must at least contain
+      --  the pad length. The data can be empty.
+
       if Self.Header.H.Stream_Id = 0
         or else
           (Self.Has_Flag (Padded_Flag)
-           and then Length_Type (Self.Data.D.Pad_Length)
-                      + Self.Data.D.Pad_Length'Size / 8
-                    >= Self.Header.H.Length)
+           and then
+             (Self.Header.H.Length = 0
+              or else Length_Type (Self.Data.D.Pad_Length)
+                        + Self.Data.D.Pad_Length'Size / 8
+                      > Self.Header.H.Length))
       then
          return C_Protocol_Error;
       else

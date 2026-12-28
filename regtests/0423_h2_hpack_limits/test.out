@@ -1,0 +1,10 @@
+valid request
+   request answered
+string literal with a length of 2_000_000_000
+   GOAWAY C_COMPRESSION_ERROR
+valid request after a huge string length
+   request answered
+index above 2**32
+   GOAWAY C_COMPRESSION_ERROR
+valid request after a huge index
+   request answered

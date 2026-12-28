@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2003-2024, AdaCore                     --
+--                     Copyright (C) 2003-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -29,9 +29,13 @@
 
 package body AWS.Resources.Streams.Memory.ZLib is
 
-   procedure Flush (Resource : in out Stream_Type);
-   --  Complete compression, flush internal compression buffer to the
-   --  memory stream.
+   procedure Store
+     (Resource : in out Stream_Type;
+      Item     : Stream_Element_Array;
+      Trim     : Boolean := False);
+   --  Append Item, compressed or decompressed data, to the memory stream.
+   --  Raise Upload_Size_Limit_Error if the size limit is exceeded. All the
+   --  data stored must go through this routine.
 
    ------------
    -- Append --
@@ -54,7 +58,7 @@ package body AWS.Resources.Streams.Memory.ZLib is
 
       procedure Append (Item : Stream_Element_Array) is
       begin
-         Append (Memory.Stream_Type (Resource), Item);
+         Store (Resource, Item);
       end Append;
 
       procedure Write is new ZL.Write (Append);
@@ -101,22 +105,25 @@ package body AWS.Resources.Streams.Memory.ZLib is
       Flush_Buffer : Stream_Element_Array (1 .. 1_024);
       Last         : Stream_Element_Offset;
    begin
+      if Resource.Flushed then
+         return;
+      end if;
+
+      --  Set first, the stream must not be flushed again if the size limit
+      --  is exceeded.
+
+      Resource.Flushed := True;
+
       loop
          ZL.Flush (Resource.Filter, Flush_Buffer, Last, ZL.Finish);
 
          if Last < Flush_Buffer'Last then
-            Append
-              (Memory.Stream_Type (Resource),
-               Flush_Buffer (1 .. Last),
-               Trim => True);
-
+            Store (Resource, Flush_Buffer (1 .. Last), Trim => True);
             exit;
          else
-            Append (Memory.Stream_Type (Resource), Flush_Buffer);
+            Store (Resource, Flush_Buffer);
          end if;
       end loop;
-
-      Resource.Flushed := True;
    end Flush;
 
    ------------------------
@@ -149,6 +156,17 @@ package body AWS.Resources.Streams.Memory.ZLib is
       Read (Memory.Stream_Type (Resource), Buffer, Last);
    end Read;
 
+   --------------------
+   -- Set_Size_Limit --
+   --------------------
+
+   procedure Set_Size_Limit
+     (Resource : in out Stream_Type;
+      Limit    : Stream_Element_Offset) is
+   begin
+      Resource.Size_Limit := Limit;
+   end Set_Size_Limit;
+
    ----------
    -- Size --
    ----------
@@ -162,5 +180,28 @@ package body AWS.Resources.Streams.Memory.ZLib is
 
       return Size (Memory.Stream_Type (Resource));
    end Size;
+
+   -----------
+   -- Store --
+   -----------
+
+   procedure Store
+     (Resource : in out Stream_Type;
+      Item     : Stream_Element_Array;
+      Trim     : Boolean := False)
+   is
+      Size : constant Stream_Element_Offset :=
+               Memory.Stream_Type (Resource).Size + Item'Length;
+   begin
+      if Resource.Size_Limit /= Undefined_Length
+        and then Size > Resource.Size_Limit
+      then
+         raise Upload_Size_Limit_Error
+           with "Server upload size limit exceeded, decoded size :"
+             & Size'Image;
+      end if;
+
+      Append (Memory.Stream_Type (Resource), Item, Trim);
+   end Store;
 
 end AWS.Resources.Streams.Memory.ZLib;

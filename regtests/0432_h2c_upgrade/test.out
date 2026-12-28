@@ -1,0 +1,23 @@
+GET request upgraded
+   101 Switching Protocols
+   Connection: Upgrade
+   Upgrade: h2c
+   HTTP/2 answer on stream 1: /get body="" call 1
+POST request with a body upgraded
+   101 Switching Protocols
+   Connection: Upgrade
+   Upgrade: h2c
+   HTTP/2 answer on stream 1: /post body="hello" call 2
+GET request upgraded with a large answer
+   101 Switching Protocols
+   Connection: Upgrade
+   Upgrade: h2c
+   HTTP/2 answer on stream 1 of 100000 bytes
+no HTTP2-Settings header
+   200 OK
+   Connection: keep-alive
+   /no_settings body="" call 4
+no HTTP2-Settings connection option
+   200 OK
+   Connection: keep-alive
+   /no_option body="" call 5

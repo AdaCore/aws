@@ -1,0 +1,8 @@
+request on stream 1 with no window
+   callback /big
+   frames received: K_HEADERS 1 
+request on stream 3, window of stream 3 opened
+   callback /small
+   frames received: K_HEADERS 3 K_DATA 3( 2)+END_STREAM 
+window of stream 1 opened
+   frames received: K_DATA 1( 1000)+END_STREAM 

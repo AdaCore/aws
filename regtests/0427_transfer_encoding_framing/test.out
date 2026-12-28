@@ -1,0 +1,20 @@
+chunked
+   200 /first received 5 bytes "hello"
+   200 /second received 0 bytes ""
+chunked, upper case
+   200 /first received 5 bytes "hello"
+   200 /second received 0 bytes ""
+chunked with a Content-Length
+   200 /first received 5 bytes "hello" (connection closed)
+gzip then chunked
+   501 (connection closed)
+gzip then chunked in two headers
+   501 (connection closed)
+chunked then gzip
+   400 (connection closed)
+chunked twice
+   400 (connection closed)
+identity
+   400 (connection closed)
+chunked in HTTP/1.0
+   400 (connection closed)

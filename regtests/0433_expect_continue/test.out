@@ -1,0 +1,8 @@
+100-Continue expectation, mixed case
+   100 Continue
+   200 OK [keep-alive] received "hello"
+100-continue expectation with HTTP/1.0
+   200 OK [close] received "hello"
+100-continue expectation, body not read by the server
+   413 Request Entity Too Large [close] body not read
+   connection closed

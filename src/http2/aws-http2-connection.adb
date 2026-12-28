@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                    Copyright (C) 2021-2024, AdaCore                      --
+--                    Copyright (C) 2021-2026, AdaCore                      --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -62,27 +62,21 @@ package body AWS.HTTP2.Connection is
       procedure Handle (Frame : HTTP2.Frame.Window_Update.Object);
       --  Handle window update frame value
 
-      package S renames HTTP2.Frame.Settings;
-
       ------------
       -- Handle --
       ------------
 
       procedure Handle (Frame : HTTP2.Frame.Settings.Object) is
-         use type S.Settings_Kind;
-
          Initial_Window_Size : constant Integer :=
-                                 Self.Initial_Window_Size;
+                                 Self.Initial_Window_Size (Peer);
       begin
-         Self.Set (Frame.Values);
+         Self.Set (Frame.Values, Peer);
 
-         --  Update the control flow window size of all streams
+         --  Update the flow-control window of all streams for the data sent
+         --  to the peer (RFC 7540 6.9.2).
 
-         for V of Frame.Values loop
-            if V.Id = S.INITIAL_WINDOW_SIZE then
-               Add_Flow_Control := Integer (V.Value) - Initial_Window_Size;
-            end if;
-         end loop;
+         Add_Flow_Control :=
+           Self.Initial_Window_Size (Peer) - Initial_Window_Size;
       end Handle;
 
       procedure Handle (Frame : HTTP2.Frame.Window_Update.Object) is
@@ -118,18 +112,28 @@ package body AWS.HTTP2.Connection is
       elsif Frame.Kind = K_Settings
         and then not Frame.Has_Flag (HTTP2.Frame.Ack_Flag)
       then
+         --  Apply the settings and acknowledge them (RFC 7540 6.5.3)
+
          Handle (HTTP2.Frame.Settings.Object (Frame));
          Answers.Prepend (HTTP2.Frame.Settings.Ack);
 
-      elsif Frame.Kind = K_Settings
-        and then Frame.Has_Flag (HTTP2.Frame.Ack_Flag)
-      then
-         Answers.Prepend (HTTP2.Frame.Settings.Ack);
+         --  A SETTINGS frame with the ACK flag set acknowledges the settings
+         --  sent to the peer (RFC 7540 6.5 and 6.5.3), it must not be
+         --  acknowledged itself.
 
       elsif Frame.Kind = K_Window_Update then
          Handle (HTTP2.Frame.Window_Update.Object (Frame));
       end if;
    end Handle_Control_Frame;
+
+   -----------------------------------------
+   -- Reset_Lowest_Peer_Header_Table_Size --
+   -----------------------------------------
+
+   procedure Reset_Lowest_Peer_Header_Table_Size (Self : in out Object) is
+   begin
+      Self.Lowest_Peer_Table_Size := Self.Header_Table_Size (Peer);
+   end Reset_Lowest_Peer_Header_Table_Size;
 
    ---------
    -- Set --
@@ -139,18 +143,32 @@ package body AWS.HTTP2.Connection is
      (Self   : in out Object;
       Config : AWS.Config.Object) is
    begin
-      Self.Set (S.To_Set (Config));
+      Self.Set (S.To_Set (Config), Local);
    end Set;
 
    procedure Set
      (Self   : in out Object;
-      Values : Frame.Settings.Set) is
+      Values : Frame.Settings.Set;
+      From   : Endpoint := Peer)
+   is
+      use type S.Settings_Kind;
    begin
-      for V of Values loop
-         Self.Values (V.Id) := Natural (V.Value);
-      end loop;
+      --  The settings are applied in the order they appear (RFC 7540 6.5).
+      --  Some settings can be above Natural'Last (header table size,
+      --  maximum number of streams and header list size), they are then
+      --  limited to this value which is far above any usable value.
 
-      Self.Dynamic_Header_Table_Size := Self.Values (S.HEADER_TABLE_SIZE);
+      for V of Values loop
+         Self.Values (From) (V.Id) :=
+           Natural (Byte_4'Min (V.Value, Byte_4 (Natural'Last)));
+
+         if From = Peer and then V.Id = S.HEADER_TABLE_SIZE then
+            Self.Lowest_Peer_Table_Size :=
+              Natural'Min
+                (Self.Lowest_Peer_Table_Size,
+                 Self.Values (Peer) (S.HEADER_TABLE_SIZE));
+         end if;
+      end loop;
    end Set;
 
    procedure Set
@@ -159,38 +177,11 @@ package body AWS.HTTP2.Connection is
       F : constant Frame.Object'Class := Frame.Read (Socket, Self);
    begin
       if F in Frame.Settings.Object'Class then
-         Self.Set (Frame.Settings.Object (F).Values);
+         Self.Set (Frame.Settings.Object (F).Values, Peer);
       else
          raise Protocol_Error with "Wrong frame type " & F.Kind'Img;
       end if;
    end Set;
-
-   ---------------------------
-   -- Set_Header_Table_Size --
-   ---------------------------
-
-   procedure Set_Dynamic_Header_Table_Size
-     (Self : in out Object; Size : Natural) is
-   begin
-      Self.Dynamic_Header_Table_Size := Size;
-   end Set_Dynamic_Header_Table_Size;
-
-   -----------------------------
-   -- Set_Initial_Window_Size --
-   -----------------------------
-
-   procedure Set_Initial_Window_Size
-     (Self  : in out Object;
-      Value : Natural)
-   is
-      Prev : constant Natural := Self.Values (S.INITIAL_WINDOW_SIZE);
-   begin
-      --  Self.Values (S.INITIAL_WINDOW_SIZE) :=
-      --    Self.Values (S.INITIAL_WINDOW_SIZE) + Increment;
-      Self.Values (S.INITIAL_WINDOW_SIZE) := Value;
-
-      Self.Flow_Send_Window := @ + (Value - Prev);
-   end Set_Initial_Window_Size;
 
    --------------------------------
    -- Update_Flow_Control_Window --

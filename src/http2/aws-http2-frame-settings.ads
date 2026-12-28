@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                      Copyright (C) 2021, AdaCore                         --
+--                     Copyright (C) 2021-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -85,9 +85,6 @@ package AWS.HTTP2.Frame.Settings is
    function Values (Self : Object) return Set;
    --  Returns the set of values from this frame
 
-   function Is_Ignored (Self : Object) return Boolean;
-   --  Returns True if the entire frame should be ignored
-
    overriding procedure Send_Payload
      (Self : Object; Sock : Net.Socket_Type'Class)
      with Pre => Self.Is_Defined;
@@ -149,9 +146,6 @@ private
    overriding procedure Release (Self : in out Object);
 
    overriding function Is_Defined (Self : Object) return Boolean is
-     (Self.Size /= 0 or else Self.Header.H.Flags = Ack_Flag);
-
-   function Is_Ignored (Self : Object) return Boolean is
-      (Self.Size = 1 and then Utils."=" (Self.Data.S, null));
+     (Frame.Object (Self).Is_Defined);
 
 end AWS.HTTP2.Frame.Settings;

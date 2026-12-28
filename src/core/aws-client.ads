@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2024, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -641,6 +641,9 @@ private
       HTTP_Version       : HTTP_Protocol                := HTTPv1;
       H2_Preface_Sent    : Boolean                      := False;
       H2_Stream_Id       : AWS.HTTP2.Stream_Id          := 0;
+      H2_GoAway          : Boolean                      := False;
+      --  A GOAWAY frame without error has been received, no new stream must
+      --  be opened on this connection (RFC 7540 6.8).
       Auth               : Authentication_Set;
       Opened             : Boolean                      := False;
       Disconnect_Counter : Natural                      := 0;

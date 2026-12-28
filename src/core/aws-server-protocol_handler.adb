@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2024, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -32,6 +32,7 @@
 
 with Ada.Exceptions;
 
+with AWS.Headers;
 with AWS.HTTP2.Frame.GoAway;
 with AWS.Log;
 with AWS.Messages;
@@ -178,10 +179,10 @@ begin
             else
                Error_Answer := Response.Build
                  (Status_Code  => Messages.S505,
-                  Content_Type => "text/plain",
+                  Content_Type => MIME.Text_Plain,
                   Message_Body => "HTTP/2 protocol is not supported");
 
-               exit For_Every_Request when not Send_Error_Answer;
+               raise Expectation_Failed;
             end if;
          end if;
 
@@ -212,10 +213,34 @@ begin
                              Keep_Alive_Close_Limit,
                Will_Close => Will_Close);
 
+            --  Check that the transfer codings of the body can be handled,
+            --  otherwise its length cannot be determined (RFC 9112 6.1 and
+            --  6.3).
+
+            Error_Answer := Transfer_Encoding_Error (Request);
+
+            if Response.Mode (Error_Answer) /= Response.No_Data then
+               Will_Close := True;
+               raise Expectation_Failed;
+            end if;
+
+            --  A request with both a Transfer-Encoding and a Content-Length
+            --  header might be an attempt to smuggle a request. The body is
+            --  read with the chunked transfer coding and the connection is
+            --  closed after the answer (RFC 9112 6.3).
+
+            if AWS.Status.Set.Is_Chunked (Request)
+              and then AWS.Headers.Exist
+                         (AWS.Status.Header (Request),
+                          Messages.Content_Length_Token)
+            then
+               Will_Close := True;
+            end if;
+
             --  Is there something to read ?
 
             if AWS.Status.Content_Length (Request) = 0
-              and then AWS.Status.Transfer_Encoding (Request) /= "chunked"
+              and then not AWS.Status.Set.Is_Chunked (Request)
             then
                LA.Server.Slots.Mark_Phase (LA.Line, Server_Processing);
 
@@ -223,14 +248,14 @@ begin
                declare
                   Expect : constant String := AWS.Status.Expect (Request);
                begin
-                  LA.Expect_100 := Expect = Messages.S100_Continue;
+                  LA.Expect_100 := Expect_100_Continue (Request);
 
-                  if not LA.Expect_100 and then Expect /= "" then
+                  if Expect /= "" and then not Is_100_Continue (Request) then
                      Will_Close := True;
 
                      Error_Answer := Response.Build
                        (Status_Code  => Messages.S417,
-                        Content_Type => "text/plain",
+                        Content_Type => MIME.Text_Plain,
                         Message_Body =>
                           "Unknown Expect header value " & Expect);
 
@@ -240,13 +265,63 @@ begin
 
                LA.Server.Slots.Mark_Phase (LA.Line, Client_Data);
 
-               if AWS.Status.Content_Length (Request)
-                  <= Stream_Element_Count
-                       (CNF.Upload_Size_Limit (LA.Server.Properties))
-               then
-                  Get_Message_Data
-                    (LA.Server.all, LA.Line, Request, LA.Expect_100);
-               end if;
+               declare
+                  CL  : constant Stream_Element_Count :=
+                          AWS.Status.Content_Length (Request);
+                  USL : constant Stream_Element_Count :=
+                          Stream_Element_Count
+                            (CNF.Upload_Size_Limit (LA.Server.Properties));
+               begin
+                  --  TODO: Handle the case of Transfer-Encoding chunked, here
+                  --  the Content-Length is not known in advance and CL will be
+                  --  0 so we won't report and error as the body will never
+                  --  been seen as above the upload size limit.
+
+                  if CL > USL then
+                     if AWS.Status.Is_SOAP (Request) then
+                        --  If the upload size limit is exceeded for a SOAP
+                        --  request, build an appropriate error response. In
+                        --  standard HTTP request the body can be downloaded on
+                        --  the callabck if needed and validated by the user
+                        --  which is not possible during a SOAP request.
+
+                        Will_Close := True;
+
+                        Error_Answer :=
+                          Response.Build
+                            (Status_Code  => Messages.S413,
+                             Content_Type => MIME.Text_Plain,
+                             Message_Body =>
+                               "Server upload size limit exceeded,"
+                               & " Content-Length :"
+                               & CL'Image);
+
+                        raise Expectation_Failed;
+                     end if;
+
+                  else
+                     begin
+                        --  A constraint error can be sent if a message
+                        --  received is using the chunked transfer encoding and
+                        --  violates the upload size limit.
+
+                        Get_Message_Data
+                          (LA.Server.all, LA.Line, Request, LA.Expect_100,
+                           Check_Upload_Size_Limit => True);
+                     exception
+                        when E : Upload_Size_Limit_Error =>
+                           Will_Close := True;
+
+                           Error_Answer :=
+                             Response.Build
+                               (Status_Code  => Messages.S413,
+                                Content_Type => MIME.Text_Plain,
+                                Message_Body => Exception_Message (E));
+
+                           raise Expectation_Failed;
+                     end;
+                  end if;
+               end;
             end if;
 
             AWS.Status.Set.Keep_Alive (Request, not Will_Close);
@@ -277,6 +352,27 @@ begin
          when Expectation_Failed =>
             exit For_Every_Request when not Send_Error_Answer;
 
+         when E : AWS.Status.Set.Message_Framing_Error =>
+            --  The length of the message cannot be determined, the server
+            --  must answer with a 400 status and close the connection (RFC
+            --  9112 6.3).
+
+            AWS.Log.Write
+              (LA.Server.Error_Log,
+               Request,
+               Utils.CRLF_2_Spaces (Exception_Information (E)));
+
+            Will_Close := True;
+
+            Error_Answer := Response.Build
+              (Status_Code  => Messages.S400,
+               Content_Type => MIME.Text_Plain,
+               Message_Body => Exception_Message (E));
+
+            LA.Server.Slots.Mark_Phase (LA.Line, Server_Response);
+
+            exit For_Every_Request when not Send_Error_Answer;
+
          when E : Wrong_Request_Line =>
             AWS.Log.Write
               (LA.Server.Error_Log,
@@ -285,9 +381,13 @@ begin
 
             Will_Close := True;
 
+            --  The Protocol is set to H2 when the request line is not an
+            --  HTTP/1 one on a plain socket, it may then be an invalid
+            --  HTTP/2 connection preface (RFC 7540 3.5). Otherwise a 400 is
+            --  sent (RFC 9112 3).
+
             if AWS.Status.Protocol (Request) = AWS.Status.H2
-              or else (CNF.HTTP2_Activated (LA.Server.Properties)
-                       and then not CNF.Security (LA.Server.Properties))
+              and then CNF.HTTP2_Activated (LA.Server.Properties)
             then
                --  We don't want to fail, if the socket is closed already
                --  we ignore the socket error.
@@ -306,7 +406,7 @@ begin
             else
                Error_Answer := Response.Build
                  (Status_Code  => Messages.S400,
-                  Content_Type => "text/plain",
+                  Content_Type => MIME.Text_Plain,
                   Message_Body => Exception_Message (E));
 
                LA.Server.Slots.Mark_Phase (LA.Line, Server_Response);
@@ -328,7 +428,7 @@ begin
             if First_Line then
                Error_Answer := Response.Build
                  (Status_Code  => Messages.S414,
-                  Content_Type => "text/plain",
+                  Content_Type => MIME.Text_Plain,
                   Message_Body => Exception_Message (E));
 
             elsif
@@ -337,13 +437,13 @@ begin
             then
                Error_Answer := Response.Build
                  (Status_Code  => Messages.S403,
-                  Content_Type => "text/plain",
+                  Content_Type => MIME.Text_Plain,
                   Message_Body => Exception_Message (E));
 
             else
                Error_Answer := Response.Build
                  (Status_Code  => Messages.S400,
-                  Content_Type => "text/plain",
+                  Content_Type => MIME.Text_Plain,
                   Message_Body => Exception_Message (E));
             end if;
 

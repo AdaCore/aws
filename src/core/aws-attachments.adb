@@ -734,19 +734,41 @@ package body AWS.Attachments is
 
    procedure Reset
      (Attachments  : in out List;
-      Delete_Files : Boolean) is
+      Delete_Files : Boolean)
+   is
+      procedure Delete_File (C : Content);
+      --  Delete the file of C, if C is a file content. For a content in
+      --  memory the filename is only the name of the attachment.
+
+      -----------------
+      -- Delete_File --
+      -----------------
+
+      procedure Delete_File (C : Content) is
+      begin
+         if C.Kind = File then
+            Directories.Delete_File (Name => To_String (C.Filename));
+         end if;
+      exception
+         when IO_Exceptions.Name_Error | IO_Exceptions.Use_Error =>
+            null;
+      end Delete_File;
+
    begin
       if Delete_Files then
-         for J in 1 .. Count (Attachments) loop
-            begin
-               Directories.Delete_File
-                 (Name => Local_Filename (Element'(Get (Attachments, J))));
-            exception
-               when IO_Exceptions.Name_Error | IO_Exceptions.Use_Error =>
-                  null;
-            end;
+         for E of Attachments.Vector loop
+            case E.Kind is
+               when Data =>
+                  Delete_File (E.Data);
+
+               when Alternative =>
+                  for P of E.Parts loop
+                     Delete_File (P);
+                  end loop;
+            end case;
          end loop;
       end if;
+
       Attachment_Table.Clear (Attachments.Vector);
    end Reset;
 

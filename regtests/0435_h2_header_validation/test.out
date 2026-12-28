@@ -1,0 +1,36 @@
+value with CR LF
+   RST_STREAM C_PROTOCOL_ERROR
+value with NUL
+   RST_STREAM C_PROTOCOL_ERROR
+value with leading space
+   RST_STREAM C_PROTOCOL_ERROR
+value with trailing tab
+   RST_STREAM C_PROTOCOL_ERROR
+name with a space
+   RST_STREAM C_PROTOCOL_ERROR
+name with a colon
+   RST_STREAM C_PROTOCOL_ERROR
+name in upper case
+   RST_STREAM C_PROTOCOL_ERROR
+connection header
+   RST_STREAM C_PROTOCOL_ERROR
+keep-alive header
+   RST_STREAM C_PROTOCOL_ERROR
+proxy-connection header
+   RST_STREAM C_PROTOCOL_ERROR
+transfer-encoding header
+   RST_STREAM C_PROTOCOL_ERROR
+upgrade header
+   RST_STREAM C_PROTOCOL_ERROR
+te header with gzip
+   RST_STREAM C_PROTOCOL_ERROR
+duplicate :authority
+   RST_STREAM C_PROTOCOL_ERROR
+relative path
+   RST_STREAM C_PROTOCOL_ERROR
+te header with trailers
+   answered with 5 bytes
+OPTIONS request with *
+   answered with 5 bytes
+valid request
+   answered with 5 bytes

@@ -29,6 +29,7 @@
 
 with Ada.Characters.Handling;
 with Ada.Strings.Fixed;
+with Ada.Strings.Maps.Constants;
 with Ada.Unchecked_Deallocation;
 
 with GNAT.SHA256;
@@ -42,6 +43,7 @@ with AWS.Resources.Streams.Memory.ZLib;
 with AWS.Server;
 with AWS.Translator;
 with AWS.URL.Set;
+with AWS.Utils;
 with ZLib;
 
 package body AWS.Status.Set is
@@ -290,6 +292,15 @@ package body AWS.Status.Set is
       AWS.URL.Set.Parameters (D.URI'Access).all.Case_Sensitive (Mode);
    end Case_Sensitive_Parameters;
 
+   -----------------------
+   -- Clear_Attachments --
+   -----------------------
+
+   procedure Clear_Attachments (D : in out Data) is
+   begin
+      AWS.Attachments.Reset (D.Attachments, Delete_Files => True);
+   end Clear_Attachments;
+
    ---------------------
    -- Connection_Data --
    ---------------------
@@ -302,6 +313,53 @@ package body AWS.Status.Set is
    begin
       AWS.URL.Set.Connection_Data (D.URI, Host, Port, Security);
    end Connection_Data;
+
+   --------------------------
+   -- Content_Length_Value --
+   --------------------------
+
+   function Content_Length_Value
+     (Value : String) return Stream_Element_Offset
+   is
+      use Ada.Strings.Fixed;
+      use Ada.Strings.Maps;
+
+      OWS    : constant Character_Set := To_Set (' ' & ASCII.HT);
+      Max    : constant := 18;
+      --  Maximum number of digits, any such value fits into
+      --  Stream_Element_Count.
+      First  : Positive := Value'First;
+      Sep    : Natural;
+      Length : Stream_Element_Offset := -1;
+   begin
+      loop
+         Sep := Index (Value (First .. Value'Last), ",");
+
+         declare
+            Item : constant String :=
+                     Trim
+                       (Value
+                          (First .. (if Sep = 0 then Value'Last else Sep - 1)),
+                        OWS, OWS);
+         begin
+            if not Utils.Is_Number (Item)
+              or else Item'Length > Max
+              or else (Length >= 0
+                       and then Stream_Element_Offset'Value (Item) /= Length)
+            then
+               return -1;
+            end if;
+
+            Length := Stream_Element_Offset'Value (Item);
+         end;
+
+         exit when Sep = 0;
+
+         First := Sep + 1;
+      end loop;
+
+      return Length;
+   end Content_Length_Value;
 
    -------------------------
    -- Create_Private_Hash --
@@ -336,6 +394,26 @@ package body AWS.Status.Set is
       end if;
    end Create_Stream;
 
+   ------------------------
+   -- Decoded_Size_Limit --
+   ------------------------
+
+   procedure Decoded_Size_Limit
+     (D     : in out Data;
+      Limit : Stream_Element_Offset) is
+   begin
+      if D.Binary_Data = null then
+         Create_Stream (D);
+      end if;
+
+      if D.Binary_Data.all
+           in Resources.Streams.Memory.ZLib.Stream_Type'Class
+      then
+         Resources.Streams.Memory.ZLib.Stream_Type
+           (D.Binary_Data.all).Set_Size_Limit (Limit);
+      end if;
+   end Decoded_Size_Limit;
+
    -------------------------
    -- Delete_Idle_Session --
    -------------------------
@@ -348,6 +426,21 @@ package body AWS.Status.Set is
          D.Session_Created := False;
       end if;
    end Delete_Idle_Session;
+
+   ----------------
+   -- Flush_Body --
+   ----------------
+
+   procedure Flush_Body (D : in out Data) is
+   begin
+      if D.Binary_Data /= null
+        and then D.Binary_Data.all
+                   in Resources.Streams.Memory.ZLib.Stream_Type'Class
+      then
+         Resources.Streams.Memory.ZLib.Stream_Type
+           (D.Binary_Data.all).Flush;
+      end if;
+   end Flush_Body;
 
    ----------
    -- Free --
@@ -373,6 +466,16 @@ package body AWS.Status.Set is
    begin
       D.Header := Headers;
    end Headers;
+
+   ----------------
+   -- Is_Chunked --
+   ----------------
+
+   function Is_Chunked (D : Data) return Boolean is
+   begin
+      return Messages.Is_Chunked
+        (AWS.Headers.Get_Values (D.Header, Messages.Transfer_Encoding_Token));
+   end Is_Chunked;
 
    ----------------
    -- Keep_Alive --
@@ -461,10 +564,33 @@ package body AWS.Status.Set is
    ---------------
 
    procedure Read_Body
-     (Socket   : Net.Socket_Type'Class;
-      D        : in out Data;
-      Boundary : String := "")
+     (Socket            : Net.Socket_Type'Class;
+      D                 : in out Data;
+      Bytes_Remaining   : in out Stream_Element_Offset;
+      Upload_Size_Limit : Stream_Element_Count;
+      Boundary          : String := "")
    is
+      procedure Check_Size with Inline;
+      --  Raise Upload_Size_Limit_Error if the number of bytes received
+      --  exceeds the upload limit. This must be called each time data is
+      --  added to the body otherwise a body which size is unknown in advance
+      --  (chunked transfer encoding or multipart) can be used to bypass the
+      --  limit.
+
+      ----------------
+      -- Check_Size --
+      ----------------
+
+      procedure Check_Size is
+      begin
+         if Bytes_Remaining < 0 then
+            raise Upload_Size_Limit_Error
+              with "Server upload size limit exceeded, bytes received :"
+                & Stream_Element_Offset'Image
+                    (Upload_Size_Limit - Bytes_Remaining);
+         end if;
+      end Check_Size;
+
       procedure Read_Whole_Body;
       --  Read the whole body (Content_Length octets)
 
@@ -478,6 +604,46 @@ package body AWS.Status.Set is
          --  Read a chunk of data of the given Size, the corresponding data is
          --  added into the Binary_Data.
 
+         function Chunk_Size (Line : String) return Stream_Element_Offset;
+         --  Returns the chunk size from a chunk size line, the chunk
+         --  extensions are ignored (RFC 9112 7.1 and 7.1.1). Raises
+         --  Message_Framing_Error if the chunk size is not valid.
+
+         ----------------
+         -- Chunk_Size --
+         ----------------
+
+         function Chunk_Size (Line : String) return Stream_Element_Offset is
+            use Ada.Strings.Fixed;
+            use Ada.Strings.Maps;
+
+            Max  : constant := 15;
+            --  Maximum number of hexadecimal digits, any such value fits
+            --  into Stream_Element_Offset.
+
+            Ext  : constant Natural := Index (Line, ";");
+            Size : constant String :=
+                     Trim
+                       (Line
+                          (Line'First
+                           .. (if Ext = 0 then Line'Last else Ext - 1)),
+                        Left  => Null_Set,
+                        Right => To_Set (' ' & ASCII.HT));
+         begin
+            --  chunk-size = 1*HEXDIG, it can be followed by white spaces
+            --  before the chunk extensions.
+
+            if Size'Length = 0
+              or else Size'Length > Max
+              or else not (for all C of Size =>
+                             Is_In (C, Constants.Hexadecimal_Digit_Set))
+            then
+               raise Message_Framing_Error with "invalid chunk size: " & Line;
+            end if;
+
+            return Stream_Element_Offset'Value ("16#" & Size & '#');
+         end Chunk_Size;
+
          ----------------
          -- Read_Chunk --
          ----------------
@@ -490,16 +656,20 @@ package body AWS.Status.Set is
                Rest := Rest - Buffer'Length;
                Net.Buffered.Read (Socket, Buffer);
                D.Binary_Data.Append (Buffer);
+
+               Bytes_Remaining := @ - Buffer'Length;
+               Check_Size;
             end loop;
 
             Net.Buffered.Read (Socket, Buffer (1 .. Rest));
             D.Binary_Data.Append (Buffer (1 .. Rest), Trim => True);
+
+            Bytes_Remaining := @ - Rest;
+            Check_Size;
          end Read_Chunk;
 
-         TE : constant String  :=
-                AWS.Headers.Get (D.Header, Messages.Transfer_Encoding_Token);
       begin
-         if TE = "chunked" then
+         if Is_Chunked (D) then
             --  A chuncked message is written on the stream as list of data
             --  chunk. Each chunk has the following format:
             --
@@ -515,19 +685,42 @@ package body AWS.Status.Set is
             Read_Chunks : loop
                declare
                   C_Size : constant Stream_Element_Offset :=
-                             Stream_Element_Offset'Value
-                               ("16#" & Net.Buffered.Get_Line (Socket) & '#');
+                             Chunk_Size (Net.Buffered.Get_Line (Socket));
                   CRLF   : Stream_Element_Array (1 .. 2);
                begin
                   if C_Size = 0 then
-                     --  We reached the end of the chunked message, read
-                     --  terminating CRLF.
-                     Net.Buffered.Read (Socket, CRLF);
-                     exit Read_Chunks;
+                     --  We reached the last chunk, read the trailer section
+                     --  until the empty line ending the message (RFC 9112
+                     --  7.1.2). The trailer fields are discarded, they are
+                     --  accounted for the upload size limit.
+
+                     loop
+                        declare
+                           Line : constant String :=
+                                    Net.Buffered.Get_Line (Socket);
+                        begin
+                           exit Read_Chunks when Line = "";
+
+                           Bytes_Remaining := @ - (Line'Length + 2);
+                           Check_Size;
+                        end;
+                     end loop;
                   end if;
 
                   Read_Chunk (Size => C_Size);
+
+                  --  The chunk data must be followed by CRLF, otherwise the
+                  --  chunk size does not correspond to the data (RFC 9112
+                  --  7.1).
+
                   Net.Buffered.Read (Socket, CRLF);
+
+                  if CRLF /= [Character'Pos (ASCII.CR),
+                              Character'Pos (ASCII.LF)]
+                  then
+                     raise Message_Framing_Error
+                       with "chunk data not followed by CRLF";
+                  end if;
                end;
             end loop Read_Chunks;
 
@@ -537,28 +730,56 @@ package body AWS.Status.Set is
       end Read_Whole_Body;
 
    begin
-      if D.Binary_Data = null then
-         Create_Stream (D);
-      end if;
+      --  With a Content-Encoding (gzip) the body is decoded while being
+      --  stored, its size can then be far above the number of bytes received.
+      --  The upload size limit is enforced on the decoded size too while
+      --  decoding.
+
+      Decoded_Size_Limit (D, Upload_Size_Limit);
 
       if Boundary = "" then
          Read_Whole_Body;
 
+         --  The whole body has been received, complete the decoding while
+         --  the upload size limit is checked (all the decoded data must be
+         --  checked against the limit, RFC 9110 15.5.14).
+
+         Flush_Body (D);
+
       else
-         declare
-            Content : constant Stream_Element_Array :=
-                        Net.Buffered.Read_Until
-                          (Socket,
-                           Translator.To_Stream_Element_Array (Boundary));
          begin
-            if Content'Length > Boundary'Length + 2 then
-               D.Binary_Data.Append
-                 (Content (Content'First
-                    .. Content'Last - Boundary'Length - 2),
-                  Trim => True);
-               --  Boundary'Length - 2 to remove the boundary and also the CRLF
-               --  (before the boundary) which is not part of the body.
-            end if;
+            declare
+               Content : constant Stream_Element_Array :=
+                           Net.Buffered.Read_Until
+                             (Socket,
+                              Translator.To_Stream_Element_Array (Boundary));
+            begin
+               if Content'Length > Boundary'Length + 2 then
+                  D.Binary_Data.Append
+                    (Content
+                       (Content'First .. Content'Last - Boundary'Length - 2),
+                     Trim => True);
+                  --  Boundary'Length - 2 to remove the boundary and also the
+                  --  CRLF (before the boundary) which is not part of the body.
+               end if;
+
+               --  Read_Until is only limited by the input line size limit so
+               --  the upload size limit has to be checked explicitly here.
+
+               Bytes_Remaining := @ - Content'Length;
+               Check_Size;
+            end;
+
+         exception
+            when E : Net.Buffered.Data_Overflow =>
+               --  Read_Until has read more than the input line size limit
+               --  without finding the boundary. If the bytes read are above
+               --  the upload size limit, this must be reported as such and
+               --  not as a too long line.
+
+               Bytes_Remaining := @ - Net.Buffered.Data_Overflow_Size (E);
+               Check_Size;
+               raise;
          end;
       end if;
    end Read_Body;
@@ -712,24 +933,43 @@ package body AWS.Status.Set is
    begin
       Authorization (D);
 
-      declare
-         Content_Length : constant String :=
-                            AWS.Headers.Get
-                              (D.Header, Messages.Content_Length_Token);
-      begin
-         if Content_Length /= "" then
-            D.Content_Length := Stream_Element_Count'Value (Content_Length);
+      if AWS.Headers.Exist (D.Header, Messages.Content_Length_Token) then
+         --  The Content-Length value must be a number. A list of the same
+         --  number, from several headers or a comma separated list, is
+         --  accepted. Any other value makes the message framing invalid
+         --  (RFC 9110 8.6 and RFC 9112 6.3).
 
-         --  Special case for the websockets draft76: even though there is no
-         --  Content-Length header, the message contains 8 bytes that are part
-         --  of the challenge and must be available to AWS.
+         declare
+            Values : constant String :=
+                       AWS.Headers.Get_Values
+                         (D.Header, Messages.Content_Length_Token);
+            Length : constant Stream_Element_Offset :=
+                       Content_Length_Value (Values);
+         begin
+            if Length < 0 then
+               raise Message_Framing_Error
+                 with "invalid Content-Length header: " & Values;
+            end if;
 
-         elsif AWS.Headers.Exist
-           (D.Header, Messages.Sec_WebSocket_Key1_Token)
-         then
-            D.Content_Length := 8;
-         end if;
-      end;
+            D.Content_Length := Length;
+         end;
+
+      --  Special case for the websockets draft76: even though there is no
+      --  Content-Length header, the message contains 8 bytes that are part
+      --  of the challenge and must be available to AWS.
+
+      elsif AWS.Headers.Exist
+        (D.Header, Messages.Sec_WebSocket_Key1_Token)
+      then
+         D.Content_Length := 8;
+      end if;
+
+      --  The Transfer-Encoding header overrides the Content-Length header
+      --  (RFC 9112 6.3).
+
+      if AWS.Headers.Exist (D.Header, Messages.Transfer_Encoding_Token) then
+         D.Content_Length := 0;
+      end if;
 
       D.SOAP_Action := AWS.Headers.Exist (D.Header, Messages.SOAPAction_Token);
 
@@ -833,8 +1073,13 @@ package body AWS.Status.Set is
             end;
          end loop;
 
-         if AWS.Headers.Get (D.Header, Messages.Upgrade_Token) =
-           Messages.H2C_Token
+         --  The protocol names of the Upgrade header list are
+         --  case-insensitive. The upgrade is validated by the server.
+
+         if AWS.Headers.Values.Unnamed_Value_Exists
+              (AWS.Headers.Get_Values (D.Header, Messages.Upgrade_Token),
+               Messages.H2C_Token,
+               Case_Sensitive => False)
          then
             D.Protocol := Upgrade_To_H2C;
          end if;

@@ -1,0 +1,3 @@
+truncated gzip body found: TRUE
+HTTP/1, decoded size above limit only after completion
+   status=413

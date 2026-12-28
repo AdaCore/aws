@@ -1,0 +1,5 @@
+response with a body
+   callback /data
+   frames received before window update: K_HEADERS 
+   frames received after ping: K_PING+ACK 
+   frames received after window update: K_DATA("hello")+END_STREAM 

@@ -1,0 +1,4 @@
+HTTP/1.1 application/x-www-form-urlencoded: a=1 b=2
+HTTP/1.1 application/x-www-form-urlencoded; charset=UTF-8: a=1 b=2
+HTTP/2 application/x-www-form-urlencoded: a=1 b=2
+HTTP/2 application/x-www-form-urlencoded; charset=UTF-8: a=1 b=2

@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2021-2024, AdaCore                     --
+--                     Copyright (C) 2021-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -30,6 +30,7 @@
 with Ada.Integer_Text_IO;
 with Ada.Text_IO;
 
+with AWS.HTTP2.Connection;
 with AWS.HTTP2.Frame.Continuation;
 with AWS.HTTP2.Frame.Data;
 with AWS.HTTP2.Frame.GoAway;
@@ -132,16 +133,20 @@ package body AWS.HTTP2.Frame is
 
       Net.Buffered.Read (Sock, H.Header.S);
 
-      --  The frame is invalid, do not try to build the payload, return now
+      H.Received := True;
+
+      --  A frame of an unknown type, its payload is skipped below
 
       if not H.Header.H.Kind'Valid then
          if Debug then
-            Put ("INALID ");
+            Put ("UNKNOWN ");
             Utils.Dump_Binary (H.Header.S);
          end if;
 
          H.Header.H.Kind := K_Invalid;
       end if;
+
+      --  The frame is invalid, do not try to build the payload, return now
 
       if H.Validate (Settings) /= C_No_Error then
          return H;
@@ -181,8 +186,24 @@ package body AWS.HTTP2.Frame is
             return Frame.Push_Promise.Read (Sock, H);
 
          when K_Invalid =>
-            raise Protocol_Error with
-              Exception_Message (C_Protocol_Error, "invalid frame kind");
+            --  A frame of an unknown type must be ignored and discarded (RFC
+            --  7540 4.1 and 5.5). Its payload is read and dropped so that
+            --  the next frame header is read at the right place.
+
+            declare
+               Buffer : Stream_Element_Array (1 .. 4_096);
+               Rest   : Stream_Element_Count :=
+                          Stream_Element_Count (H.Header.H.Length);
+               Size   : Stream_Element_Count;
+            begin
+               while Rest > 0 loop
+                  Size := Stream_Element_Count'Min (Rest, Buffer'Length);
+                  Net.Buffered.Read (Sock, Buffer (1 .. Size));
+                  Rest := Rest - Size;
+               end loop;
+            end;
+
+            return H;
       end case;
    end Read;
 
@@ -247,13 +268,14 @@ package body AWS.HTTP2.Frame is
                            | K_Window_Update  => 4,
                          when others          => 0);
    begin
-      if Self.Length > Settings.Max_Frame_Size
+      --  A frame of an unknown type (K_Invalid) is not an error, it must be
+      --  ignored (RFC 7540 4.1 and 5.5). Its size is still checked as its
+      --  payload is read and discarded.
+
+      if Self.Length > Settings.Max_Frame_Size (Connection.Local)
         or else (Fixed_Size /= 0 and then Self.Header.H.Length /= Fixed_Size)
       then
          return C_Frame_Size_Error;
-
-      elsif Kind = K_Invalid then
-         return C_Protocol_Error;
 
       else
          return C_No_Error;

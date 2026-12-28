@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                      Copyright (C) 2021, AdaCore                         --
+--                     Copyright (C) 2021-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -50,7 +50,7 @@ package AWS.HTTP2.Frame.Data is
    function Create
      (Stream_Id : HTTP2.Stream_Id;
       Content   : String) return Object
-     with Pre  => Stream_Id > 0 and then Content'Length > 0,
+     with Pre  => Stream_Id > 0,
           Post => Create'Result.Kind = K_Data;
    --  Create a DATA frame with given content and stream id
 
@@ -58,7 +58,7 @@ package AWS.HTTP2.Frame.Data is
      (Stream_Id  : HTTP2.Stream_Id;
       Content    : Utils.Stream_Element_Array_Access;
       End_Stream : Boolean) return Object
-     with Pre  => Stream_Id > 0 and then Content'Length > 0,
+     with Pre  => Stream_Id > 0,
           Post => Create'Result.Kind = K_Data;
    --  Create a DATA frame with given content and stream id
 
@@ -74,7 +74,7 @@ package AWS.HTTP2.Frame.Data is
      with Pre => Self.Is_Defined;
    --  Returns the payload content
 
-   function Payload_Length (Self : Object) return Positive
+   function Payload_Length (Self : Object) return Natural
      with Pre => Self.Is_Defined;
    --  Length of the data payload
 
@@ -127,7 +127,7 @@ private
    overriding function Is_Defined (Self : Object) return Boolean is
      (Frame.Object (Self).Is_Defined and then Self.Data.S /= null);
 
-   function Payload_Length (Self : Object) return Positive is
+   function Payload_Length (Self : Object) return Natural is
      (Self.Data.S'Length -
         (if Self.Has_Flag (Padded_Flag)
          then Positive (Self.Data.D.Pad_Length + Padding'Size / 8)

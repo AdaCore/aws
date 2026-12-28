@@ -1,0 +1,6 @@
+POST, large headers, with body
+   callback POST big=4 huge=TRUE body length=5
+   status=S200 body="ok" big=4 huge=TRUE
+GET, large headers, no body
+   callback GET big=4 huge=TRUE body length=0
+   status=S200 body="ok" big=4 huge=TRUE

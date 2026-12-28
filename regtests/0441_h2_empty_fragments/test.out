@@ -1,0 +1,14 @@
+POST with an empty padded DATA frame
+   answered with 5 bytes
+POST with a padded DATA frame without padding nor data
+   answered with 5 bytes
+POST with an empty DATA frame
+   answered with 5 bytes
+empty padded HEADERS frame then CONTINUATION
+   answered with 5 bytes
+empty HEADERS frame then CONTINUATION
+   answered with 5 bytes
+HEADERS frame then empty CONTINUATION
+   answered with 5 bytes
+DATA frame with a padding as long as the payload
+   GOAWAY C_PROTOCOL_ERROR

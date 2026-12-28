@@ -1,0 +1,20 @@
+chunk extensions
+   200 /first received 5 bytes "hello"
+   200 /second received 0 bytes ""
+trailer section
+   200 /first received 5 bytes "hello"
+   200 /second received 0 bytes ""
+several chunks
+   200 /first received 5 bytes "hello"
+   200 /second received 0 bytes ""
+chunk data longer than the chunk size
+   400 (connection closed)
+invalid chunk size
+   400 (connection closed)
+chunk size with underscore
+   400 (connection closed)
+chunk size with a sign
+   400 (connection closed)
+client, chunked answer with extensions and trailers
+   200 "hello"
+   200 "world"

@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2021-2024, AdaCore                     --
+--                     Copyright (C) 2021-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -90,16 +90,11 @@ package body AWS.HTTP2.Frame.Settings is
 
    overriding procedure Dump_Payload (Self : Object) is
    begin
-      if Self.Is_Ignored then
-         Text_IO.Put_Line ("Ignored");
-
-      else
-         for K in 1 .. Self.Size loop
-            Text_IO.Put_Line
-              ("   S: " & Self.Data.P (K).Id'Img
-               & " = " & Self.Data.P (K).Value'Img);
-         end loop;
-      end if;
+      for K in 1 .. Self.Size loop
+         Text_IO.Put_Line
+           ("   S: " & Self.Data.P (K).Id'Img
+            & " = " & Self.Data.P (K).Value'Img);
+      end loop;
    end Dump_Payload;
 
    ----------
@@ -110,52 +105,43 @@ package body AWS.HTTP2.Frame.Settings is
      (Sock   : Net.Socket_Type'Class;
       Header : Frame.Object) return Object
    is
-      Len  : Length_Type := Header.Header.H.Length;
-      Size : Stream_Element_Count :=
-               Stream_Element_Count (Len) / (Payload'Size / 8);
-      Idx  : Stream_Element_Count := 1;
-      Data : Stream_Element_Array (1 .. Stream_Element_Count (Len));
-      Vect : Set (1 .. Size);
+      Len   : constant Stream_Element_Count :=
+                Stream_Element_Count (Header.Header.H.Length);
+      Size  : constant Stream_Element_Count := Len / (Payload'Size / 8);
+      Data  : Stream_Element_Array (1 .. Len);
+      Vect  : Set (1 .. Size);
       for Vect'Address use Data'Address;
-      Head : Frame.Object;
+      Known : Stream_Element_Count := 0;
    begin
-      if Size = 0 then
-         return (Header with Size => 0, Data => <>);
+      --  The whole payload is read, a length which is not a multiple of the
+      --  setting size is reported when validating the frame.
+
+      if Len > 0 then
+         Net.Buffered.Read (Sock, Data);
       end if;
 
-      Net.Buffered.Read (Sock, Data);
+      --  The settings with an unknown identifier are ignored (RFC 7540
+      --  6.5.2), the other ones are kept in their order as they must be
+      --  processed in the order they appear (RFC 7540 6.5). The frame
+      --  length is kept to validate the frame.
 
-      Head := Header;
-
-      --  Ignore settings with unknown identifier (RFC 7540, 6.5.2.)
-
-      while Idx <= Size loop
-         if Vect (Idx).Id'Valid then
-            Idx := @ + 1;
-
-         else
-            if Idx < Size then
-               Vect (Idx) := Vect (Size);
-            end if;
-
-            Size := @ - 1;
-            Len  := @ - (Payload'Size / 8);
+      for K in 1 .. Size loop
+         if Vect (K).Id'Valid then
+            Known := Known + 1;
+            Vect (Known) := Vect (K);
          end if;
       end loop;
 
-      if Size = 0 then
-         --  All setting is invalid, ignore this settings frame, see Is_Ignore
+      if Known = 0 then
+         return (Header with Size => 0, Data => Undefined_View);
 
-         return (Header with Size => 1, Data => <>);
+      else
+         return (Header with Size => Known,
+                 Data =>
+                   (Flat => True,
+                    S    => new Stream_Element_Array'
+                                  (Data (1 .. Known * (Payload'Size / 8)))));
       end if;
-
-      Head.Header.H.Length := Len;
-
-      return (Head with Size => Size,
-              Data =>
-                (Flat => True,
-                 S    => new Stream_Element_Array'
-                               (Data (1 .. Stream_Element_Count (Len)))));
    end Read;
 
    -------------

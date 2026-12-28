@@ -1,0 +1,12 @@
+trailers sent with the body
+   callback /upload uploaded=FALSE x-trailer=
+   status=413 body="rejected by callback"
+next request using the header compression state
+   callback /next uploaded=TRUE x-trailer=proxy-a
+   status=200 body="ok"
+trailers sent after the reset
+   callback /upload uploaded=FALSE x-trailer=
+   status=413 body="rejected by callback" RST_STREAM C_NO_ERROR
+next request using the header compression state
+   callback /next uploaded=TRUE x-trailer=proxy-b
+   status=200 body="ok"

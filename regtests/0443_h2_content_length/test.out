@@ -1,0 +1,16 @@
+content-length not a number
+   RST_STREAM C_PROTOCOL_ERROR
+negative content-length
+   RST_STREAM C_PROTOCOL_ERROR
+content-length with a sign
+   RST_STREAM C_PROTOCOL_ERROR
+list of the same content-length
+   answered with 5 bytes
+list of different content-length
+   RST_STREAM C_PROTOCOL_ERROR
+content-length above the body length
+   RST_STREAM C_PROTOCOL_ERROR
+content-length below the body length
+   RST_STREAM C_PROTOCOL_ERROR
+valid content-length
+   answered with 5 bytes

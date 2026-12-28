@@ -228,6 +228,9 @@ endif
 gps: setup
 	$(GPS) $(GPROPTS) $(GPR_SHARED) -Paws.gpr &
 
+build-h2: gen-templates build-lib-native
+	$(GPRBUILD) -p $(GPROPTS) $(GPR_STATIC) workspace/http2/h2.gpr
+
 #######################################################################
 #  clean
 

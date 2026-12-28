@@ -1,0 +1,7 @@
+response with an empty body
+   callback /empty
+   frames received: K_HEADERS+END_STREAM 
+response with a body
+   callback /data
+   frames received before window update: K_HEADERS 
+   frames received after window update: K_DATA("hello")+END_STREAM 

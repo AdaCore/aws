@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2005-2024, AdaCore                     --
+--                     Copyright (C) 2005-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -85,6 +85,14 @@ package AWS.Client.HTTP_Utils is
      with Pre => HTTP_Version (Connection) = HTTPv1;
    --  Read message body and store it into Result if Store is True otherwise
    --  the content is discarded.
+
+   procedure Read_Error_Body
+     (Connection : HTTP_Connection;
+      Result     : in out Response.Data)
+      with Pre => HTTP_Version (Connection) = HTTPv1;
+   --  Append to Result the message body left unread on the connection. This is
+   --  only useful in streaming mode where Get_Response does not read the body
+   --  of the response. Nothing is done if the body was already read.
 
    procedure Open_Set_Common_Header
      (Connection : in out HTTP_Connection;

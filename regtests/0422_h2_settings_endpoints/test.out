@@ -1,0 +1,14 @@
+server answer of 100000 bytes, client with default settings
+   received 100000 bytes, largest frame within the default size: TRUE, stream window respected: TRUE
+client DATA frame of 20000 bytes, server maximum frame size 65536
+   status=200 content="received 20000 bytes"
+client maximum concurrent streams of 0
+   status=200 content="hello"
+client upload of 200000 bytes, server initial window size 1000000
+   status=200 content="received 200000 bytes"
+   window overflow: FALSE
+client header table size of 65536, 8 answers with large headers
+   last answer x-const=constant-value x-big length=1000
+client header table size of 0
+   status=200 content="ok"
+   decoder table maximum size: 0

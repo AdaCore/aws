@@ -401,7 +401,7 @@ procedure AwsRes is
            (Strings.Fixed.Translate (Filename, Map));
 
       else
-         --  Else encode package name using SHA1, this it can start with a
+         --  Else encode package name using SHA1, as it can start with a
          --  digit prefix the result with "p_".
 
          return "p_" & GNAT.SHA1.Digest (Filename);

@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2021-2024, AdaCore                     --
+--                     Copyright (C) 2021-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -27,7 +27,7 @@
 --  covered by the  GNU Public License.                                     --
 ------------------------------------------------------------------------------
 
-with Interfaces;
+with Ada.Strings.Unbounded;
 with System;
 
 with AWS.HTTP2.Connection;
@@ -37,6 +37,8 @@ with AWS.Translator;
 with AWS.Utils;
 
 package body AWS.HTTP2.HPACK is
+
+   use Ada.Strings.Unbounded;
 
    subtype Bit1 is Stream_Element range 0 .. 1;
    subtype Bit2 is Stream_Element range 0 .. 3;
@@ -128,7 +130,36 @@ package body AWS.HTTP2.HPACK is
       --  Returns byte, but check for end of stream before and raise exception
       --  if unexpected.
 
-      Headers : AWS.Headers.List;
+      procedure Add (Name, Value : String);
+      --  Add a decoded header into the list if the header list size limit is
+      --  not exceeded.
+
+      Headers   : AWS.Headers.List;
+
+      Limit     : constant Stream_Element_Count :=
+                    Stream_Element_Count
+                      (Settings.Max_Header_List_Size (Connection.Local));
+      List_Size : Stream_Element_Count := 0;
+      --  The header list size, each field is accounted with its name and
+      --  value length and an overhead of 32 bytes (RFC 7540 6.5.2).
+
+      ---------
+      -- Add --
+      ---------
+
+      procedure Add (Name, Value : String) is
+      begin
+         --  Once the limit is exceeded the header list will be dropped, the
+         --  headers are still decoded but not recorded.
+
+         if List_Size <= Limit then
+            List_Size := @ + Name'Length + Value'Length + 32;
+
+            if List_Size <= Limit then
+               AWS.Headers.Add (Headers, Name, Value);
+            end if;
+         end if;
+      end Add;
 
       subtype Int_Bit is Positive range 1 .. 7;
 
@@ -157,7 +188,8 @@ package body AWS.HTTP2.HPACK is
       begin
          if End_Of_Stream then
             raise Protocol_Error with Exception_Message
-              (C_Protocol_Error, "unexpected end of stream on hpack decode");
+              (C_Compression_Error,
+               "unexpected end of stream on hpack decode");
          end if;
 
          return Get_Byte;
@@ -180,7 +212,7 @@ package body AWS.HTTP2.HPACK is
          I : constant HPACK.Table.Name_Value :=
                HPACK.Table.Get_Name_Value (Table.all, Positive (Idx));
       begin
-         AWS.Headers.Add (Headers, I.Name, I.Value);
+         Add (I.Name, I.Value);
       end Get_Indexed_Name_Value;
 
       -----------------
@@ -188,33 +220,55 @@ package body AWS.HTTP2.HPACK is
       -----------------
 
       function Get_Integer (N : Int_Bit) return Stream_Element_Count is
-         use type Interfaces.Unsigned_32;
+         Mask      : constant Bit8 := 2 ** N - 1;
+         Max_Shift : constant := 28;
+         --  At most 5 continuation bytes, enough for any value up to
+         --  Natural'Last.
 
-         Mask              : constant Bit8 := 2 ** N - 1;
-         Continuation_Mask : constant Bit8 := 2#0111_1111#;
-         B                 : Bit8 := Byte and Mask;
-         Result            : Interfaces.Unsigned_32 :=
-                               Interfaces.Unsigned_32 (B);
-         K                 : Natural := 0;
-         Stop              : Boolean;
+         B         : Bit8 := Byte and Mask;
+         Result    : Stream_Element_Count := Stream_Element_Count (B);
+         Shift     : Natural := 0;
+
+         procedure Too_Large with No_Return;
+
+         ---------------
+         -- Too_Large --
+         ---------------
+
+         procedure Too_Large is
+         begin
+            raise Protocol_Error with Exception_Message
+              (C_Compression_Error, "integer too large on hpack decode");
+         end Too_Large;
+
       begin
-         --  Check if this is a case where the integer is span on
-         --  multiple bytes (RFC-7541 / 5.1).
+         --  Check if this is a case where the integer is span on multiple
+         --  bytes (RFC 7541 5.1). The integers are sizes and indexes, a value
+         --  above Natural'Last is above any possible limit. An integer
+         --  exceeding the implementation limits, in value or number of
+         --  bytes, is a decoding error (RFC 7541 5.1).
 
          if B = Mask then
             loop
+               if Shift > Max_Shift then
+                  Too_Large;
+               end if;
+
                B := Get_Byte_Safe;
-               Stop := (B and 2#1000_0000#) = 0;
-               B := @ and Continuation_Mask;
-               --  ??? TODO: cannot use Ada 2022 : Result := @ + ...
-               --  ??? (interfaces not visible).
-               Result := Result + (2 ** K) * Interfaces.Unsigned_32 (B);
-               K := @ + 7;
-               exit when Stop;
+               Result := @
+                 + Stream_Element_Count (B and 2#0111_1111#) * 2 ** Shift;
+
+               exit when (B and 2#1000_0000#) = 0;
+
+               Shift := @ + 7;
             end loop;
+
+            if Result > Stream_Element_Count (Natural'Last) then
+               Too_Large;
+            end if;
          end if;
 
-         return Stream_Element_Count (Result);
+         return Result;
       end Get_Integer;
 
       ------------------------
@@ -235,21 +289,27 @@ package body AWS.HTTP2.HPACK is
          Byte := Get_Byte_Safe;
 
          declare
-            Length : constant Stream_Element_Count := Get_Integer (7);
-            Str    : Stream_Element_Array
-                       (1 .. Stream_Element_Offset (Length));
+            Huffman_Encoded : constant Boolean := Bit.B0 = 1;
+            Length          : constant Stream_Element_Count :=
+                                Get_Integer (7);
+            Str             : Unbounded_String;
          begin
-            for K in Str'Range loop
-               Str (K) := Get_Byte_Safe;
+            --  Length comes from the header block and may not correspond to
+            --  the data available, nothing is allocated from it. The data are
+            --  read first, a decoding error is raised at the end of the
+            --  header block.
+
+            for K in 1 .. Length loop
+               Append (Str, Character'Val (Get_Byte_Safe));
             end loop;
 
-            if Bit.B0 = 1 then
-               --  Huffman encode
-               return Huffman.Decode (Str);
+            if Huffman_Encoded then
+               return Huffman.Decode
+                 (Translator.To_Stream_Element_Array (To_String (Str)));
 
             else
                --  Plain literal
-               return Translator.To_String (Str);
+               return To_String (Str);
             end if;
          end;
       end Get_String_Literal;
@@ -276,7 +336,7 @@ package body AWS.HTTP2.HPACK is
             if Idx = 0 then
                --  RFC 7541 - 6.1
                raise Protocol_Error with Exception_Message
-                 (C_Protocol_Error, "indexed header field is 0");
+                 (C_Compression_Error, "indexed header field is 0");
             end if;
 
             Get_Indexed_Name_Value (Idx);
@@ -308,8 +368,8 @@ package body AWS.HTTP2.HPACK is
                           else Get_Indexed_Name (Idx));
                Value : constant String := Get_String_Literal;
             begin
-               Table.Insert (Settings, Name, Value);
-               AWS.Headers.Add (Headers, Name, Value);
+               Table.Insert (Name, Value);
+               Add (Name, Value);
             end;
 
             Data := True;
@@ -324,15 +384,20 @@ package body AWS.HTTP2.HPACK is
 
             Idx := Get_Integer (5);
 
-            if Natural (Idx) > Settings.Header_Table_Size
+            --  The new size must not be above the size set in the local
+            --  settings sent to the peer and the update must be at the
+            --  beginning of the header block (RFC 7541 4.2 and 6.3).
+
+            if Idx > Stream_Element_Count
+                       (Settings.Header_Table_Size (Connection.Local))
               or else Data
             then
                --  This is a decoding error
                raise Protocol_Error with
                  Exception_Message
-                   (C_Protocol_Error, "error dynamic table update");
+                   (C_Compression_Error, "error dynamic table update");
             else
-               Settings.Set_Dynamic_Header_Table_Size (Natural (Idx));
+               Table.Set_Max_Size (Natural (Idx));
             end if;
 
          else
@@ -368,12 +433,17 @@ package body AWS.HTTP2.HPACK is
                           else Get_Indexed_Name (Idx));
                Value : constant String := Get_String_Literal;
             begin
-               AWS.Headers.Add (Headers, Name, Value);
+               Add (Name, Value);
             end;
 
             Data := True;
          end if;
       end loop;
+
+      if List_Size > Limit then
+         raise Header_List_Too_Large with
+           "header list size above" & Limit'Image;
+      end if;
 
       return Headers;
    end Decode;
@@ -397,7 +467,7 @@ package body AWS.HTTP2.HPACK is
       procedure Send (Str : String);
       --  Record Str into result
 
-      procedure Send_Integer (I : Positive; Prefix : Bit8; N : Bit8);
+      procedure Send_Integer (I : Natural; Prefix : Bit8; N : Bit8);
       --  Encode integer I on N bits (RFC-7541 5.1) with Prefix
 
       ------------
@@ -449,7 +519,7 @@ package body AWS.HTTP2.HPACK is
       -- Send_Integer --
       ------------------
 
-      procedure Send_Integer (I : Positive; Prefix : Bit8; N : Bit8) is
+      procedure Send_Integer (I : Natural; Prefix : Bit8; N : Bit8) is
          Last : constant Byte_4 := 2 ** Natural (N);
          Mask : constant Byte_4 := Last - 1;
          V    : Byte_4 := Byte_4 (I);
@@ -479,6 +549,36 @@ package body AWS.HTTP2.HPACK is
       end Send_Integer;
 
    begin
+      --  The dynamic table used to encode is limited by the peer settings,
+      --  and not above its initial size as a larger size would have to be
+      --  accepted by the peer decoder. A change of the maximum size is
+      --  signaled at the beginning of the next header block. If the peer
+      --  has set a lower size in between, this lowest size must be signaled
+      --  first (RFC 7541 4.2 and 6.3).
+
+      declare
+         Lowest : constant Natural :=
+                    Natural'Min
+                      (Settings.Lowest_Peer_Header_Table_Size,
+                       HPACK.Table.Default_Size);
+         Limit  : constant Natural :=
+                    Natural'Min
+                      (Settings.Header_Table_Size (Connection.Peer),
+                       HPACK.Table.Default_Size);
+      begin
+         if Lowest < Table.Max_Size then
+            Send_Integer (Lowest, Prefix => 2#0010_0000#, N => 5);
+            Table.Set_Max_Size (Lowest);
+         end if;
+
+         if Limit /= Table.Max_Size then
+            Send_Integer (Limit, Prefix => 2#0010_0000#, N => 5);
+            Table.Set_Max_Size (Limit);
+         end if;
+
+         Settings.Reset_Lowest_Peer_Header_Table_Size;
+      end;
+
       for K in 1 .. List.Count loop
          declare
             Name  : constant String := List.Get_Name (K);
@@ -486,7 +586,7 @@ package body AWS.HTTP2.HPACK is
             Both  : Boolean := False;
             Index : constant Natural :=
                       Table.Get_Name_Value_Index
-                        (Settings, Name, Value, Both => Both);
+                        (Name, Value, Both => Both);
          begin
             if Index = 0 then
                Append (2#0100_0000#);
@@ -498,13 +598,13 @@ package body AWS.HTTP2.HPACK is
                   Send_Integer (Index, 2#1000_0000#, N => 7); -- RFC 7541 / 6.1
                else
                   Send_Integer (Index, 2#0100_0000#, N => 6); -- RFC 7541 / 6.2
-                  Table.Insert (Settings, Name, Value);
+                  Table.Insert (Name, Value);
                end if;
 
-               --  If we have a value and the indexing above was only for the
-               --  name we need to send the value.
+               --  If the indexing above was only for the name we need to send
+               --  the value, even if empty (RFC 7541 6.2).
 
-               if not Both and then Value /= "" then
+               if not Both then
                   Send (Value);
                end if;
             end if;

@@ -1,0 +1,10 @@
+HTTP/1
+   compressed size below limit and below 4k: TRUE
+   status=413
+   decoded size above limit: TRUE
+   decoding stopped near the limit: TRUE
+HTTP/2
+   compressed size below limit and below 4k: TRUE
+   status=413
+   decoded size above limit: TRUE
+   decoding stopped near the limit: TRUE

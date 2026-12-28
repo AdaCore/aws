@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2005-2021, AdaCore                     --
+--                     Copyright (C) 2005-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -33,7 +33,8 @@ with Ada.Streams;
 
 with AWS.Attachments;
 with AWS.Headers;
-with AWS.Resources;
+with AWS.Messages;
+with AWS.Resources.Streams.Ranges;
 with AWS.Response;
 with AWS.Status;
 
@@ -69,10 +70,11 @@ package AWS.Server.HTTP_Utils is
    --  callback.
 
    procedure Get_Message_Data
-     (HTTP_Server : AWS.Server.HTTP;
-      Line_Index  : Positive;
-      C_Stat      : in out AWS.Status.Data;
-      Expect_100  : Boolean);
+     (HTTP_Server             : AWS.Server.HTTP;
+      Line_Index              : Positive;
+      C_Stat                  : in out AWS.Status.Data;
+      Expect_100              : Boolean;
+      Check_Upload_Size_Limit : Boolean := False);
    --  If the client sent us some data read them.
    --  This procedure fill in the C_Stat status data.
 
@@ -91,6 +93,21 @@ package AWS.Server.HTTP_Utils is
    --  Splits path from query string if exists.
    --  If query part does not exist then Path_Last := Path'Last and
    --  Query_First := Path'Last + 1.
+
+   function Is_100_Continue (C_Stat : AWS.Status.Data) return Boolean;
+   --  Returns True if the Expect header of the request is 100-continue, the
+   --  expectation is case-insensitive (RFC 9110 10.1.1).
+
+   function Expect_100_Continue (C_Stat : AWS.Status.Data) return Boolean;
+   --  Returns True if the request has a 100-continue expectation which must
+   --  be honored, it is ignored for an HTTP/1.0 request (RFC 9110 10.1.1).
+
+   function Transfer_Encoding_Error
+     (C_Stat : AWS.Status.Data) return Response.Data;
+   --  Returns an error answer if the Transfer-Encoding header(s) of the
+   --  request cannot be handled, the length of the message body cannot then
+   --  be determined and the connection must be closed after the answer (RFC
+   --  9112 6.1 and 6.3). Returns an answer with the No_Data mode otherwise.
 
    procedure Send
      (Answer       : in out Response.Data;
@@ -114,7 +131,8 @@ package AWS.Server.HTTP_Utils is
      (C_Stat    : Status.Data;
       Filename  : String;
       File_Time : out Ada.Calendar.Time) return Resource_Status;
-   --  Get resource status
+   --  Get resource status. File_Time is the modification time of the file
+   --  converted to GMT as expected by Messages.To_HTTP_Date.
 
    generic
       with procedure Data
@@ -128,34 +146,28 @@ package AWS.Server.HTTP_Utils is
       Chunk_Size  : Stream_Element_Count;
       Length      : in out Resources.Content_Length_Type);
 
-   procedure Parse_Content_Range
-     (H_Value : String;
-      Length  : Stream_Element_Offset;
-      First   : out Stream_Element_Offset;
-      Last    : out Stream_Element_Offset);
-   --  Parse a Content-Ranges header value in H_Value and return the First
-   --  and Last byte to be sent given the Length of the resource.
+   type Range_Kind is (No_Range, Satisfiable, Not_Satisfiable);
+   --  The result of the evaluation of a Range header (RFC 9110 14.2):
+   --    No_Range        : the whole content is sent
+   --    Satisfiable     : the ranges are sent in a 206 answer
+   --    Not_Satisfiable : none of the ranges can be sent, 416 answer
 
-   generic
-      with procedure Data
-        (Content : Stream_Element_Array;
-         Next_Size : in out Stream_Element_Count);
-      with procedure Send_File
-        (HTTP_Server : access AWS.Server.HTTP;
-         Line_Index  : Positive;
-         File        : in out Resources.File_Type;
-         Start       : Stream_Element_Offset;
-         Chunk_Size  : Stream_Element_Count;
-         Length      : in out Resources.Content_Length_Type);
-      Is_H2 : Boolean;
-   procedure Send_File_Ranges_G
-     (HTTP_Server : access AWS.Server.HTTP;
-      Line_Index  : Positive;
-      File        : in out Resources.File_Type;
-      Ranges      : String;
-      Chunk_Size  : Stream_Element_Count;
-      Length      : in out Resources.Content_Length_Type;
-      Answer      : in out Response.Data);
+   type Range_Request (Kind : Range_Kind; Count : Natural) is record
+      Ranges : Resources.Streams.Ranges.Byte_Range_Array (1 .. Count);
+   end record;
+
+   function Get_Range_Request
+     (C_Stat        : AWS.Status.Data;
+      Answer        : Response.Data;
+      Status_Code   : Messages.Status_Code;
+      Length        : Resources.Content_Length_Type;
+      Last_Modified : String) return Range_Request;
+   --  Evaluate the Range header of the request for an answer with the given
+   --  status code and content length (RFC 9110 14.1 and 14.2). Last_Modified
+   --  is the Last-Modified header value of the answer, it is used with the
+   --  ETag header of the answer to evaluate the If-Range header (RFC 9110
+   --  13.1.5). The satisfiable ranges are returned with their positions
+   --  limited to the content.
 
    procedure Send_Resource
      (Answer      : in out Response.Data;
@@ -181,6 +193,7 @@ package AWS.Server.HTTP_Utils is
    generic
       Is_H2         : Boolean;
       Server_Config : AWS.Config.Object;
+
       with function Get_Line return String;
       with procedure Read (Buffer : out Stream_Element_Array);
       with procedure Read_Body (Stat : in out Status.Data; Boundary : String);

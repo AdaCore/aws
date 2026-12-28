@@ -1,0 +1,13 @@
+header list of about 8000 bytes from a block of 2000 bytes
+   status=431 content="Request header fields too large"
+same connection, request with the large header once
+   status=200 content="ok x-a length=2000"
+same connection, too large header list with a body
+   status=431 content="Request header fields too large"
+   RST_STREAM C_NO_ERROR
+same connection, request after the reset stream
+   status=200 content="ok x-a length=0"
+header block of 20000 bytes in CONTINUATION frames
+   connection terminated
+new connection
+   status=200 content="ok x-a length=0"

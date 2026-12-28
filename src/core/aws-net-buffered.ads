@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2002-2024, AdaCore                     --
+--                     Copyright (C) 2002-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -31,6 +31,8 @@ pragma Ada_2022;
 
 --  All routines below are buffered both ways (input and output) for better
 --  performances.
+
+with Ada.Exceptions;
 
 package AWS.Net.Buffered is
 
@@ -66,6 +68,11 @@ package AWS.Net.Buffered is
    --  to attack the server by the very long lines in request. Moreover it
    --  avoid stack overflow on very long data returned from Get_Line and
    --  Read_Until.
+
+   function Data_Overflow_Size
+     (E : Ada.Exceptions.Exception_Occurrence) return Stream_Element_Count;
+   --  Returns the number of bytes read from the socket by Get_Line or
+   --  Read_Until before raising the Data_Overflow exception E.
 
    procedure Set_Input_Limit (Limit : Positive) with Inline;
    --  Set the input size limit for Get_Line and Read_Until routines

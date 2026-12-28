@@ -1,0 +1,12 @@
+:authority only
+   localhost host=localhost:8080
+:authority and the same Host
+   localhost host=localhost
+:authority and another Host
+   RST_STREAM C_PROTOCOL_ERROR
+Host only
+   localhost host=localhost
+:authority of another host
+   default host=other
+AWS client
+   localhost host=localhost

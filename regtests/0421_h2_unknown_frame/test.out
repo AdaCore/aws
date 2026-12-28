@@ -1,0 +1,5 @@
+server receiving unknown frames
+   PING acknowledged: 1
+   response: hello /request
+client receiving unknown frames
+   status=200 body="ok"

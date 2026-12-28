@@ -27,6 +27,7 @@
 --  covered by the  GNU Public License.                                     --
 ------------------------------------------------------------------------------
 
+with Ada.Calendar.Time_Zones;
 with Ada.Characters.Handling;
 with Ada.Directories;
 with Ada.Streams.Stream_IO;
@@ -44,8 +45,9 @@ with AWS.Dispatchers;
 with AWS.Headers.Values;
 with AWS.Hotplug;
 with AWS.HTTP2;
+with AWS.HTTP2.Connection;
+with AWS.HTTP2.Frame.Settings;
 with AWS.Log;
-with AWS.Messages;
 with AWS.MIME;
 with AWS.Net;
 with AWS.Net.Buffered;
@@ -100,20 +102,19 @@ package body AWS.Server.HTTP_Utils is
 
          Get_Message_Data
            (HTTP_Server, Line_Index, C_Stat,
-            Expect_100 => Status.Expect (C_Stat) = Messages.S100_Continue);
+            Expect_100 => Expect_100_Continue (C_Stat));
 
          Answer := Call_For_Dispatcher (HTTP_Server, C_Stat);
 
       elsif HTTP_Server.Slots.Phase (Line_Index) = Client_Data then
-         --  User callback did not read clients message body. If client do not
-         --  support 100 (Continue) response, we have to close
-         --  socket to discard pending client data.
+         --  User callback did not read clients message body. The connection
+         --  is closed after the answer as the body, or part of it, can be
+         --  sent by the client after the answer, even with a 100-continue
+         --  expectation (RFC 9110 10.1.1). The data already received are
+         --  purged to close the socket gracefully.
 
-         Need_Purge := Status.Expect (C_Stat) /= Messages.S100_Continue;
-
-         if not Will_Close then
-            Will_Close := Need_Purge;
-         end if;
+         Need_Purge := True;
+         Will_Close := True;
 
          if Response.Status_Code (Answer) < Messages.S300 then
             Log.Write
@@ -179,14 +180,174 @@ package body AWS.Server.HTTP_Utils is
       procedure Create_Session;
       --  Create a session if needed
 
+      function Is_Valid_H2C_Upgrade return Boolean;
+      --  Returns True if the request upgrade to HTTP/2 (h2c) can be done
+      --  (RFC 7540 3.2 and 3.2.1).
+
       function Status_Page (URI : String) return Response.Data;
       --  Handle status page
 
-      function Is_Ignored (Answer : Response.Data) return Boolean;
-      --  Returns True if the Answer is to be ignored based on If-Match or
-      --  If-Not-Match and ETag if any.
+      procedure Check_Preconditions (Answer : in out Response.Data);
+      --  Evaluate the If-Match and If-None-Match preconditions of a GET or
+      --  HEAD request with the ETag of the answer (RFC 9110 13.1.1, 13.1.2
+      --  and 13.2.2). Answer is replaced by a 412 or 304 answer if needed.
+      --  The preconditions of the other methods are not evaluated, the
+      --  method has been performed by the callback which must evaluate them.
 
       Admin_URI : constant String := CNF.Admin_URI (HTTP_Server.Properties);
+
+      -------------------------
+      -- Check_Preconditions --
+      -------------------------
+
+      procedure Check_Preconditions (Answer : in out Response.Data) is
+         use type Status.Request_Method;
+
+         function Match
+           (List : String; ETag : String; Weak : Boolean) return Boolean;
+         --  Returns True if one of the entity-tags of List matches ETag,
+         --  using the weak or strong comparison (RFC 9110 8.8.3.2). "*"
+         --  matches any representation.
+
+         function Not_Modified return Response.Data;
+         --  Returns a 304 answer with the headers of Answer which must be
+         --  kept (RFC 9110 15.4.5).
+
+         -----------
+         -- Match --
+         -----------
+
+         function Match
+           (List : String; ETag : String; Weak : Boolean) return Boolean
+         is
+            use Ada.Strings.Fixed;
+
+            E_Weak : constant Boolean := Head (ETag, 2) = "W/";
+            Opaque : constant String :=
+                       (if E_Weak
+                        then ETag (ETag'First + 2 .. ETag'Last)
+                        else ETag);
+            K      : Positive := List'First;
+            Q      : Natural;
+            W      : Boolean;
+         begin
+            if Trim (List, Both) = "*" then
+               return True;
+            end if;
+
+            loop
+               --  Skip the separators, the entity-tags can contain commas so
+               --  each one is read up to its closing double quote.
+
+               while K <= List'Last
+                 and then List (K) in ' ' | ASCII.HT | ','
+               loop
+                  K := K + 1;
+               end loop;
+
+               exit when K > List'Last;
+
+               W := K + 1 <= List'Last and then List (K .. K + 1) = "W/";
+
+               if W then
+                  K := K + 2;
+               end if;
+
+               if K > List'Last or else List (K) /= '"' then
+                  --  Not a valid entity-tag
+                  return False;
+               end if;
+
+               Q := Index (List (K + 1 .. List'Last), """");
+
+               if Q = 0 then
+                  return False;
+               end if;
+
+               if Opaque /= ""
+                 and then List (K .. Q) = Opaque
+                 and then (Weak or else not (W or else E_Weak))
+               then
+                  return True;
+               end if;
+
+               K := Q + 1;
+            end loop;
+
+            return False;
+         end Match;
+
+         ------------------
+         -- Not_Modified --
+         ------------------
+
+         function Not_Modified return Response.Data is
+
+            function Is_Kept (Name : String) return Boolean;
+            --  Returns True if the header Name must be kept
+
+            -------------
+            -- Is_Kept --
+            -------------
+
+            function Is_Kept (Name : String) return Boolean is
+               use Characters.Handling;
+               N : constant String := To_Lower (Name);
+            begin
+               return N = To_Lower (Messages.ETag_Token)
+                 or else N = To_Lower (Messages.Cache_Control_Token)
+                 or else N = To_Lower (Messages.Content_Location_Token)
+                 or else N = To_Lower (Messages.Expires_Token)
+                 or else N = To_Lower (Messages.Vary_Token);
+            end Is_Kept;
+
+            List : constant Headers.List := Response.Header (Answer);
+         begin
+            return Result : Response.Data :=
+              Response.Acknowledge (Messages.S304)
+            do
+               for K in 1 .. List.Count loop
+                  declare
+                     Name : constant String := List.Get_Name (K);
+                  begin
+                     if Is_Kept (Name) then
+                        Response.Set.Add_Header
+                          (Result, Name, List.Get_Value (K));
+                     end if;
+                  end;
+               end loop;
+            end return;
+         end Not_Modified;
+
+         H    : constant Headers.List := Status.Header (C_Stat);
+         ETag : constant String :=
+                  Response.Header (Answer, Messages.ETag_Token);
+
+      begin
+         --  The preconditions are ignored if the answer is not successful
+         --  (RFC 9110 13.2.1).
+
+         if Status.Method (C_Stat) not in Status.GET | Status.HEAD
+           or else Response.Status_Code (Answer) not in Messages.Success
+         then
+            return;
+         end if;
+
+         if H.Exist (Messages.If_Match_Token)
+           and then not Match
+                          (H.Get_Values (Messages.If_Match_Token), ETag,
+                           Weak => False)
+         then
+            Answer := Response.Acknowledge (Messages.S412);
+
+         elsif H.Exist (Messages.If_None_Match_Token)
+           and then Match
+                      (H.Get_Values (Messages.If_None_Match_Token), ETag,
+                       Weak => True)
+         then
+            Answer := Not_Modified;
+         end if;
+      end Check_Preconditions;
 
       --------------------
       -- Create_Session --
@@ -203,36 +364,68 @@ package body AWS.Server.HTTP_Utils is
          end if;
       end Create_Session;
 
-      ----------------
-      -- Is_Ignored --
-      ----------------
+      --------------------------
+      -- Is_Valid_H2C_Upgrade --
+      --------------------------
 
-      function Is_Ignored (Answer : Response.Data) return Boolean is
-      begin
-         if Response.Has_Header (Answer, Messages.ETag_Token) then
+      function Is_Valid_H2C_Upgrade return Boolean is
+         use Headers.Values;
+
+         H          : constant Headers.List := Status.Header (C_Stat);
+         Connection : constant String :=
+                        H.Get_Values (Messages.Connection_Token);
+
+         function Valid_Settings return Boolean;
+         --  Returns True if the HTTP2-Settings value is the base64url
+         --  encoded payload of a valid SETTINGS frame.
+
+         --------------------
+         -- Valid_Settings --
+         --------------------
+
+         function Valid_Settings return Boolean is
+            Value : constant String := H.Get (Messages.HTTP2_Settings);
+         begin
+            if Value = "" then
+               return False;
+            end if;
+
             declare
-               ETag : constant String :=
-                        Response.Header (Answer, Messages.ETag_Token);
-               H    : constant Headers.List := Status.Header (C_Stat);
+               Payload  : constant Stream_Element_Array :=
+                            Translator.Base64_Decode (Value);
+               Frame    : constant HTTP2.Frame.Settings.Object :=
+                            HTTP2.Frame.Settings.Create (Payload);
+               Settings : HTTP2.Connection.Object;
+               Error    : HTTP2.Error_Codes;
             begin
-               --  The request must be ignored if the header If_Match is
-               --  found and the ETag does not correspond or if the header
-               --  If-None-Match is found and the ETag correspond.
-
-               return (H.Exist (Messages.If_Match_Token)
-                       and then Strings.Fixed.Index
-                         (H.Get_Values (Messages.If_Match_Token), ETag) = 0)
-                 or else
-                   (H.Exist (Messages.If_None_Match_Token)
-                    and then Strings.Fixed.Index
-                      (H.Get_Values (Messages.If_None_Match_Token),
-                       ETag) /= 0);
+               return Payload'Length mod 6 = 0
+                 and then Frame.Is_Valid (Settings, Error);
             end;
 
-         else
-            return False;
-         end if;
-      end Is_Ignored;
+         exception
+            when others =>
+               --  Not a valid base64url value
+               return False;
+         end Valid_Settings;
+
+      begin
+         --  The upgrade to HTTP/2 over cleartext TCP requires the
+         --  "Upgrade" and "HTTP2-Settings" connection options and exactly
+         --  one HTTP2-Settings header (RFC 7540 3.2 and 3.2.1). The body of
+         --  the request must have been read as the connection is then
+         --  used for HTTP/2.
+
+         return CNF.HTTP2_Activated (HTTP_Server.Config)
+           and then not CNF.Security (HTTP_Server.Properties)
+           and then Unnamed_Value_Exists
+                      (Connection, "upgrade", Case_Sensitive => False)
+           and then Unnamed_Value_Exists
+                      (Connection, "http2-settings", Case_Sensitive => False)
+           and then H.Count (Messages.HTTP2_Settings) = 1
+           and then Valid_Settings
+           and then (Status.Content_Length (C_Stat) = 0
+                     or else Status.Is_Body_Uploaded (C_Stat));
+      end Is_Valid_H2C_Upgrade;
 
       -----------------
       -- Status_Page --
@@ -357,6 +550,24 @@ package body AWS.Server.HTTP_Utils is
       Answer : Response.Data;
 
    begin
+      --  An upgrade to HTTP/2 (h2c). The request is answered with HTTP/2 on
+      --  stream 1 after the 101 answer (RFC 7540 3.2), the callback must
+      --  not be called here. If the upgrade cannot be done the request is
+      --  answered with HTTP/1.1.
+
+      if Status.Protocol (C_Stat) = Status.Upgrade_To_H2C then
+         if Is_Valid_H2C_Upgrade then
+            Answer := Response.Acknowledge (Messages.S101);
+            Response.Set.Add_Header
+              (Answer, Messages.Connection_Token, Messages.Upgrade_Token);
+            Response.Set.Add_Header
+              (Answer, Messages.Upgrade_Token, Messages.H2C_Token);
+            return Answer;
+         else
+            Status.Set.Protocol (C_Stat, Status.HTTP_1);
+         end if;
+      end if;
+
       --  Check if the status page, status page logo or status page images
       --  are requested. These are AWS internal data that should not be
       --  handled by AWS users.
@@ -424,25 +635,10 @@ package body AWS.Server.HTTP_Utils is
                Answer := Call_For_Dispatcher (HTTP_Server, C_Stat);
             end if;
 
-            --  Switching protocol if needed and server has HTTP/2
-            --  activated.
+            --  Then check the If-Match/If-None-Match preconditions with the
+            --  ETag of the answer.
 
-            if Status.Protocol (C_Stat) = Status.Upgrade_To_H2C
-              and then AWS.Config.HTTP2_Activated (HTTP_Server.Config)
-            then
-               Response.Set.Status_Code (Answer, Messages.S101);
-               Response.Set.Add_Header
-                 (Answer, Messages.Connection_Token, Messages.Upgrade_Token);
-               Response.Set.Add_Header
-                 (Answer, Messages.Upgrade_Token, Messages.H2C_Token);
-            end if;
-
-            --  Then check if the answer is to be ignored as per
-            --  If-Match/If-None-Match and ETag values.
-
-            if Is_Ignored (Answer) then
-               Answer := Response.Acknowledge (Messages.S304);
-            end if;
+            Check_Preconditions (Answer);
          end;
 
          AWS.Status.Set.Delete_Idle_Session (C_Stat);
@@ -500,7 +696,7 @@ package body AWS.Server.HTTP_Utils is
    package body Multipart_Message_G is
 
       procedure Read is new Headers.Read_G (Get_Line);
-      --  Read header using generic Get_Line
+      --  Read header using generic Read_Line
 
       -----------------
       -- File_Upload --
@@ -928,6 +1124,30 @@ package body AWS.Server.HTTP_Utils is
             raise HTTP_Utils.Device_Error
               with "No space left on device while writing " & Server_Filename;
          end if;
+
+      exception
+         when others =>
+            --  The part data cannot be read completely, for example the
+            --  upload size limit is exceeded, the client has closed the
+            --  connection or the server is out of memory. The file cannot
+            --  be completed so remove it, the file object is finalized (and
+            --  so closed) on scope exit. The exception is propagated, the
+            --  protocol handler decides on the answer.
+
+            if Mode in Attachment .. File_Upload then
+               begin
+                  if Stream_IO.Is_Open (File) then
+                     Streams.Stream_IO.Close (File);
+                  end if;
+
+                  Ada.Directories.Delete_File (Server_Filename);
+               exception
+                  when others =>
+                     null;
+               end;
+            end if;
+
+            raise;
       end Get_File_Data;
 
       -------------------------
@@ -1072,25 +1292,51 @@ package body AWS.Server.HTTP_Utils is
 
    end Multipart_Message_G;
 
+   -------------------------
+   -- Expect_100_Continue --
+   -------------------------
+
+   function Expect_100_Continue (C_Stat : AWS.Status.Data) return Boolean is
+   begin
+      return Is_100_Continue (C_Stat)
+        and then Status.HTTP_Version (C_Stat) /= HTTP_10;
+   end Expect_100_Continue;
+
    ----------------------
    -- Get_Message_Data --
    ----------------------
 
    procedure Get_Message_Data
-     (HTTP_Server : AWS.Server.HTTP;
-      Line_Index  : Positive;
-      C_Stat      : in out AWS.Status.Data;
-      Expect_100  : Boolean)
+     (HTTP_Server             : AWS.Server.HTTP;
+      Line_Index              : Positive;
+      C_Stat                  : in out AWS.Status.Data;
+      Expect_100              : Boolean;
+      Check_Upload_Size_Limit : Boolean := False)
    is
       use type Status.Request_Method;
+
+      Sock : constant Net.Socket_Type'Class := Status.Socket (C_Stat);
+
+      Attachments       : AWS.Attachments.List;
+      USL               : constant Stream_Element_Count :=
+                            Stream_Element_Count
+                             (CNF.Upload_Size_Limit (HTTP_Server.Properties));
+      Upload_Size_Limit : constant Stream_Element_Count :=
+                            (if Check_Upload_Size_Limit
+                             then USL
+                             else Stream_Element_Count'Last);
 
       Status_Multipart_Boundary : Unbounded_String;
       Status_Root_Part_CID      : Unbounded_String;
       Status_Content_Type       : Unbounded_String;
 
-      Sock : constant Net.Socket_Type'Class := Status.Socket (C_Stat);
+      Bytes_Remaining : Stream_Element_Offset := Upload_Size_Limit;
+      --  Number of bytes that can still be read from the client for the
+      --  current multipart message, boundaries, part headers and part data
+      --  included.
 
-      Attachments : AWS.Attachments.List;
+      procedure Check_Size with Inline;
+      --  Raise Upload_Size_Limit_Error if Body_Size exceeds Upload_Size_Limit
 
       function Get_Line return String;
       --  Read a line from Sock
@@ -1113,13 +1359,52 @@ package body AWS.Server.HTTP_Utils is
          HTTP_Server.Slots.Check_Data_Timeout (Line_Index);
       end Check_Data_Timeout;
 
+      ----------------
+      -- Check_Size --
+      ----------------
+
+      procedure Check_Size is
+      begin
+         if Check_Upload_Size_Limit and then Bytes_Remaining < 0 then
+            --  Clear attachments if the upload size limit is exceeded, the
+            --  files created by the server for the parts already received
+            --  are deleted.
+
+            Status.Set.Clear_Attachments (C_Stat);
+            AWS.Attachments.Reset (Attachments, Delete_Files => True);
+
+            raise Upload_Size_Limit_Error
+              with
+                "Server upload size limit exceeded, bytes received :"
+                & Stream_Element_Offset'Image
+                    (Upload_Size_Limit - Bytes_Remaining);
+         end if;
+      end Check_Size;
+
       --------------
       -- Get_Line --
       --------------
 
       function Get_Line return String is
       begin
-         return Net.Buffered.Get_Line (Sock);
+         declare
+            Line : constant String := Net.Buffered.Get_Line (Sock);
+         begin
+            --  Add plus 2 for the CRLF at the end of the line
+            Bytes_Remaining := Bytes_Remaining - (Line'Length + 2);
+            Check_Size;
+            return Line;
+         end;
+
+      exception
+         when E : Net.Buffered.Data_Overflow =>
+            --  The line is longer than the input line size limit. If the
+            --  bytes read are above the upload size limit, this must be
+            --  reported as such and not as a too long line.
+
+            Bytes_Remaining := @ - Net.Buffered.Data_Overflow_Size (E);
+            Check_Size;
+            raise;
       end Get_Line;
 
       ----------
@@ -1129,6 +1414,9 @@ package body AWS.Server.HTTP_Utils is
       procedure Read (Buffer : out Stream_Element_Array) is
       begin
          Net.Buffered.Read (Sock, Buffer);
+
+         Bytes_Remaining := Bytes_Remaining - Buffer'Length;
+         Check_Size;
       end Read;
 
       ---------------
@@ -1137,7 +1425,9 @@ package body AWS.Server.HTTP_Utils is
 
       procedure Read_Body (Stat : in out Status.Data; Boundary : String) is
       begin
-         Status.Set.Read_Body (Sock, Stat, Boundary => Boundary);
+         Status.Set.Read_Body
+           (Sock, Stat, Bytes_Remaining, Upload_Size_Limit,
+            Boundary => Boundary);
       end Read_Body;
 
       -----------------------
@@ -1219,7 +1509,8 @@ package body AWS.Server.HTTP_Utils is
          --  these are a POST form parameters.
          --  The body has the format: name1=value1&name2=value2...
 
-         Status.Set.Read_Body (Sock, C_Stat);
+         Status.Set.Read_Body
+           (Sock, C_Stat, Bytes_Remaining, Upload_Size_Limit);
 
          Status.Set.Parameters_From_Body (C_Stat);
 
@@ -1253,7 +1544,8 @@ package body AWS.Server.HTTP_Utils is
          --  Let's suppose for now that all others content type data are
          --  binary data.
 
-         Status.Set.Read_Body (Sock, C_Stat);
+         Status.Set.Read_Body
+           (Sock, C_Stat, Bytes_Remaining, Upload_Size_Limit);
       end if;
 
       Status.Reset_Body_Index (C_Stat);
@@ -1261,6 +1553,209 @@ package body AWS.Server.HTTP_Utils is
       HTTP_Server.Slots.Mark_Phase (Line_Index, Server_Processing);
       Status.Set.Uploaded (C_Stat);
    end Get_Message_Data;
+
+   -----------------------
+   -- Get_Range_Request --
+   -----------------------
+
+   function Get_Range_Request
+     (C_Stat        : AWS.Status.Data;
+      Answer        : Response.Data;
+      Status_Code   : Messages.Status_Code;
+      Length        : Resources.Content_Length_Type;
+      Last_Modified : String) return Range_Request
+   is
+      use Ada.Strings.Fixed;
+      use Ada.Strings.Maps;
+      use type AWS.Status.Request_Method;
+      use type Messages.Status_Code;
+
+      package R renames Resources.Streams.Ranges;
+
+      Max_Ranges : constant := 100;
+      --  Maximum number of ranges, a larger number of ranges is ignored as
+      --  it is an indication of a denial-of-service attack (RFC 9110 17.15).
+
+      Max_Digits : constant := 18;
+      --  Maximum number of digits of a position, any such value fits into
+      --  Stream_Element_Offset.
+
+      OWS        : constant Character_Set := To_Set (' ' & ASCII.HT);
+
+      List       : constant Headers.List := Status.Header (C_Stat);
+      Value      : constant String := List.Get (Messages.Range_Token);
+      If_Range   : constant String := List.Get (Messages.If_Range_Token);
+
+      Ignored    : constant Range_Request :=
+                     (Kind => No_Range, Count => 0, Ranges => []);
+      --  The Range header is ignored
+
+      function If_Range_Condition return Boolean;
+      --  Returns the value of the If-Range condition (RFC 9110 13.1.5)
+
+      function Position (Item : String) return Stream_Element_Offset;
+      --  Returns the position in Item, -1 if not a valid position
+
+      ------------------------
+      -- If_Range_Condition --
+      ------------------------
+
+      function If_Range_Condition return Boolean is
+      begin
+         if If_Range'Length > 0
+           and then (If_Range (If_Range'First) = '"'
+                     or else Head (If_Range, 2) = "W/")
+         then
+            --  An entity-tag, it must match the ETag of the answer using
+            --  the strong comparison, a weak entity-tag never matches.
+
+            declare
+               ETag : constant String :=
+                        Response.Header (Answer, Messages.ETag_Token);
+            begin
+               return ETag /= ""
+                 and then If_Range (If_Range'First) = '"'
+                 and then ETag (ETag'First) = '"'
+                 and then ETag = If_Range;
+            end;
+
+         else
+            --  An HTTP-date, it must match the Last-Modified of the answer
+
+            return Last_Modified /= "" and then If_Range = Last_Modified;
+         end if;
+      end If_Range_Condition;
+
+      --------------
+      -- Position --
+      --------------
+
+      function Position (Item : String) return Stream_Element_Offset is
+      begin
+         if Utils.Is_Number (Item) and then Item'Length <= Max_Digits then
+            return Stream_Element_Offset'Value (Item);
+         else
+            return -1;
+         end if;
+      end Position;
+
+      Ranges : R.Byte_Range_Array (1 .. Max_Ranges);
+      Count  : Natural := 0;
+      --  The satisfiable ranges
+      Specs  : Natural := 0;
+      --  The number of range specs
+      Equal  : constant Natural := Index (Value, "=");
+      First  : Positive;
+      Sep    : Natural;
+
+   begin
+      --  The Range header is only evaluated for a GET request whose answer
+      --  would be a 200 status without it (RFC 9110 14.2). It is ignored for
+      --  a content without length or empty.
+
+      if Value = ""
+        or else AWS.Status.Method (C_Stat) /= AWS.Status.GET
+        or else Status_Code /= Messages.S200
+        or else Length = Resources.Undefined_Length
+        or else Length = 0
+        or else (If_Range /= "" and then not If_Range_Condition)
+      then
+         return Ignored;
+      end if;
+
+      --  Only the bytes range unit is supported, the others are ignored
+      --  (RFC 9110 14.2).
+
+      if Equal = 0
+        or else Characters.Handling.To_Lower
+                  (Trim (Value (Value'First .. Equal - 1), OWS, OWS))
+                /= "bytes"
+      then
+         return Ignored;
+      end if;
+
+      --  Parse the range set (RFC 9110 14.1.1 and 14.1.2), an invalid range
+      --  spec makes the whole header invalid and ignored.
+
+      First := Equal + 1;
+
+      loop
+         Sep := Index (Value (First .. Value'Last), ",");
+
+         declare
+            Spec : constant String :=
+                     Trim
+                       (Value
+                          (First .. (if Sep = 0 then Value'Last else Sep - 1)),
+                        OWS, OWS);
+            Dash : constant Natural := Index (Spec, "-");
+         begin
+            --  The empty list elements are ignored (RFC 9110 5.6.1)
+
+            if Spec /= "" then
+               Specs := Specs + 1;
+
+               if Dash = 0 or else Specs > Max_Ranges then
+                  return Ignored;
+               end if;
+
+               declare
+                  F : constant String := Spec (Spec'First .. Dash - 1);
+                  L : constant String := Spec (Dash + 1 .. Spec'Last);
+                  P : constant Stream_Element_Offset := Position (F);
+                  Q : constant Stream_Element_Offset := Position (L);
+               begin
+                  if F = "" then
+                     --  A suffix range, the last bytes. If longer than the
+                     --  content, the entire content is used.
+
+                     if Q < 0 then
+                        return Ignored;
+
+                     elsif Q > 0 then
+                        Count := Count + 1;
+                        Ranges (Count) :=
+                          (First => Stream_Element_Offset'Max (0, Length - Q),
+                           Last  => Length - 1);
+                     end if;
+
+                  elsif P < 0 or else (L /= "" and then (Q < 0 or else Q < P))
+                  then
+                     return Ignored;
+
+                  elsif P < Length then
+                     --  The last position is limited to the content
+
+                     Count := Count + 1;
+                     Ranges (Count) :=
+                       (First => P,
+                        Last  => (if L = ""
+                                  then Length - 1
+                                  else Stream_Element_Offset'Min
+                                         (Q, Length - 1)));
+                  end if;
+               end;
+            end if;
+         end;
+
+         exit when Sep = 0;
+
+         First := Sep + 1;
+      end loop;
+
+      if Specs = 0 then
+         return Ignored;
+
+      elsif Count = 0 then
+         --  None of the ranges is satisfiable (RFC 9110 14.1.1)
+
+         return (Kind => Not_Satisfiable, Count => 0, Ranges => []);
+
+      else
+         return (Kind => Satisfiable, Count => Count,
+                 Ranges => Ranges (1 .. Count));
+      end if;
+   end Get_Range_Request;
 
    ----------------------
    -- Get_Request_Line --
@@ -1275,6 +1770,12 @@ package body AWS.Server.HTTP_Utils is
       loop
          declare
             Data : constant String := Net.Buffered.Get_Line (Sock);
+
+            function Is_HTTP_1 return Boolean is
+              (Data'Length > 9
+               and then Data (Data'Last - 8 .. Data'Last - 1) = " HTTP/1."
+               and then Data (Data'Last) in '0' .. '9');
+            --  Returns True if Data ends with an HTTP/1 version
 
             function Is_Next (Item : String) return Boolean is
               (Net.Buffered.Get_Line (Sock) = Item);
@@ -1304,7 +1805,27 @@ package body AWS.Server.HTTP_Utils is
                   exit;
                end if;
 
-               Parse_Request_Line (Data, C_Stat);
+               begin
+                  Parse_Request_Line (Data, C_Stat);
+               exception
+                  when Wrong_Request_Line =>
+                     --  An invalid request line from an HTTP/1 client is
+                     --  answered with a 400 (RFC 9112 3). On a plain socket
+                     --  a line which is not an HTTP/1 one may come from an
+                     --  HTTP/2 client with an invalid connection preface, a
+                     --  connection error (RFC 7540 3.5). Set the Protocol
+                     --  to H2 for the Protocol_Handler to decide.
+
+                     if not Sock.Is_Secure
+                       and then Status.Protocol (C_Stat) = Status.HTTP_1
+                       and then not Is_HTTP_1
+                     then
+                        Status.Set.Protocol (C_Stat, Status.H2);
+                     end if;
+
+                     raise;
+               end;
+
                exit;
             end if;
          end;
@@ -1326,18 +1847,43 @@ package body AWS.Server.HTTP_Utils is
 
       if Filename /= "" then
          if Resources.Is_Regular_File (Filename) then
-            File_Time := Resources.File_Timestamp (Filename);
+            --  The HTTP dates are in GMT (RFC 9110 5.6.7), the time is
+            --  converted as done for the Date header (see Utils.GMT_Clock)
+            --  as Messages.To_HTTP_Date uses the time components.
 
-            if Utils.Is_Valid_HTTP_Date (Status.If_Modified_Since (C_Stat))
-              and then
-                Messages.To_HTTP_Date (File_Time)
-              = Status.If_Modified_Since (C_Stat)
-              --  Equal used here see [RFC 2616 - 14.25]
-            then
-               F_Status := Up_To_Date;
-            else
-               F_Status := Changed;
-            end if;
+            declare
+               use Ada.Calendar;
+               Time : constant Calendar.Time :=
+                        Resources.File_Timestamp (Filename);
+            begin
+               File_Time :=
+                 Time - Duration (Time_Zones.UTC_Time_Offset (Time)) * 60;
+            end;
+
+            --  If-Modified-Since is only evaluated for a GET or HEAD request
+            --  without If-None-Match. The file is not modified if its
+            --  modification date, with the precision of an HTTP-date, is
+            --  earlier or equal to the date (RFC 9110 13.1.3).
+
+            declare
+               use type Ada.Calendar.Time;
+               use type Status.Request_Method;
+               Date : constant String := Status.If_Modified_Since (C_Stat);
+            begin
+               if Status.Method (C_Stat) in Status.GET | Status.HEAD
+                 and then not Headers.Exist
+                                (Status.Header (C_Stat),
+                                 Messages.If_None_Match_Token)
+                 and then Utils.Is_Valid_HTTP_Date (Date)
+                 and then Messages.To_Time
+                            (Messages.To_HTTP_Date (File_Time))
+                          <= Messages.To_Time (Date)
+               then
+                  F_Status := Up_To_Date;
+               else
+                  F_Status := Changed;
+               end if;
+            end;
 
          else
             F_Status := Not_Found;
@@ -1346,6 +1892,17 @@ package body AWS.Server.HTTP_Utils is
 
       return F_Status;
    end Get_Resource_Status;
+
+   ---------------------
+   -- Is_100_Continue --
+   ---------------------
+
+   function Is_100_Continue (C_Stat : AWS.Status.Data) return Boolean is
+   begin
+      return Characters.Handling.To_Lower
+        (Strings.Fixed.Trim (Status.Expect (C_Stat), Both))
+        = Messages.S100_Continue;
+   end Is_100_Continue;
 
    ----------------
    -- Log_Commit --
@@ -1428,43 +1985,6 @@ package body AWS.Server.HTTP_Utils is
          Log.Write (HTTP_Server.Log, C_Stat, Status_Code, Length);
       end if;
    end Log_Commit;
-
-   -------------------------
-   -- Parse_Content_Range --
-   -------------------------
-
-   procedure Parse_Content_Range
-     (H_Value : String;
-      Length  : Stream_Element_Offset;
-      First   : out Stream_Element_Offset;
-      Last    : out Stream_Element_Offset)
-   is
-      I_Minus : constant Positive := Fixed.Index (H_Value, "-");
-   begin
-      --  Computer First / Last and the range length
-
-      if I_Minus = H_Value'Last then
-         Last := Length - 1;
-
-      else
-         Last := Stream_Element_Offset'Value
-                   (H_Value (I_Minus + 1 .. H_Value'Last));
-
-         if Last >= Length then
-            Last := Length - 1;
-         end if;
-      end if;
-
-      if H_Value'First = I_Minus then
-         --  In this case we want to get the last N bytes from the file
-         First := Length - Last;
-         Last := Length - 1;
-
-      else
-         First := Stream_Element_Offset'Value
-                    (H_Value (H_Value'First .. I_Minus - 1));
-      end if;
-   end Parse_Content_Range;
 
    ------------------------
    -- Parse_Request_Line --
@@ -1549,9 +2069,12 @@ package body AWS.Server.HTTP_Utils is
       Socket_Taken : in out Boolean;
       Will_Close   : in out Boolean)
    is
-      Status_Code : Messages.Status_Code := Response.Status_Code (Answer);
-      Length      : Resources.Content_Length_Type := 0;
-      H_List      : Headers.List;
+      Status_Code   : Messages.Status_Code := Response.Status_Code (Answer);
+      Length        : Resources.Content_Length_Type := 0;
+      H_List        : Headers.List;
+      Accept_Ranges : Boolean := False;
+      Content_Range : Unbounded_String;
+      --  The headers of a 206 or 416 answer to a Range request
 
       procedure Set_General_Header (Status_Code : Messages.Status_Code);
       --  Send the "Date:", "Server:", "Set-Cookie:" and "Connection:" header
@@ -1576,6 +2099,7 @@ package body AWS.Server.HTTP_Utils is
       ---------------
 
       procedure Send_Data is
+         use type Ada.Calendar.Time;
          use type AWS.Status.Request_Method;
 
          Sock      : constant Net.Socket_Type'Class :=
@@ -1594,6 +2118,8 @@ package body AWS.Server.HTTP_Utils is
                         then Get_Resource_Status (C_Stat, Filename, File_Time)
                         else Changed);
          File      : Resources.File_Type;
+         Ranged    : Boolean := False;
+         --  Set if the content is the ranges stream
       begin
          if File_Mode and then F_Status in Up_To_Date .. Not_Found then
             if F_Status = Up_To_Date then
@@ -1607,13 +2133,6 @@ package body AWS.Server.HTTP_Utils is
             Send_Header_Only;
 
             return;
-
-         elsif Headers.Get_Values
-                 (Status.Header (C_Stat), Messages.Range_Token) /= ""
-           and then With_Body
-         then
-            --  Partial range request, answer accordingly
-            Status_Code := Messages.S206;
          end if;
 
          --  Note. We have to call Create_Resource before send header fields
@@ -1627,6 +2146,89 @@ package body AWS.Server.HTTP_Utils is
          --  Length is the real resource/file size
 
          Length := Resources.Size (File);
+
+         --  The Range header is evaluated once the length of the content is
+         --  known (RFC 9110 14.2).
+
+         declare
+            Last_Modified : constant String :=
+                              (if Response.Has_Header
+                                    (Answer, Messages.Last_Modified_Token)
+                               then Response.Header
+                                      (Answer, Messages.Last_Modified_Token)
+                               elsif File_Mode
+                                 and then File_Time /= Utils.AWS_Epoch
+                               then Messages.To_HTTP_Date (File_Time)
+                               else "");
+            R             : constant Range_Request :=
+                              Get_Range_Request
+                                (C_Stat, Answer, Status_Code, Length,
+                                 Last_Modified);
+         begin
+            case R.Kind is
+               when No_Range =>
+                  null;
+
+               when Satisfiable =>
+                  --  The content is now the requested ranges, a single range
+                  --  or a multipart/byteranges body (RFC 9110 14.6 and
+                  --  15.3.7).
+
+                  Status_Code := Messages.S206;
+                  Accept_Ranges := True;
+
+                  if R.Count = 1 then
+                     Content_Range := To_Unbounded_String
+                       ("bytes " & Utils.Image (R.Ranges (1).First)
+                        & "-" & Utils.Image (R.Ranges (1).Last)
+                        & "/" & Utils.Image (Length));
+                  end if;
+
+                  declare
+                     Stream : constant Resources.Streams.Stream_Access :=
+                                new Resources.Streams.Ranges.Stream_Type;
+                  begin
+                     Resources.Streams.Ranges.Stream_Type (Stream.all).Open
+                       (File, Length, R.Ranges, Response.Content_Type (Answer),
+                        Close_Source => Response.Close_Resource (Answer));
+                     Resources.Streams.Create (File, Stream);
+                     Ranged := True;
+                  end;
+
+                  if R.Count > 1 then
+                     Response.Set.Content_Type
+                       (Answer,
+                        MIME.Multipart_Byteranges & "; boundary="
+                        & Resources.Streams.Ranges.Boundary);
+                  end if;
+
+                  Length := Resources.Size (File);
+
+                  if Response.Has_Header
+                       (Answer, Messages.Content_Length_Token)
+                  then
+                     Response.Set.Update_Header
+                       (Answer, Messages.Content_Length_Token,
+                        Utils.Image (Length));
+                  end if;
+
+               when Not_Satisfiable =>
+                  --  None of the ranges can be sent, the length of the
+                  --  content is sent instead (RFC 9110 15.5.17).
+
+                  Status_Code := Messages.S416;
+                  Content_Range := To_Unbounded_String
+                    ("bytes */" & Utils.Image (Length));
+
+                  if Response.Close_Resource (Answer) then
+                     Resources.Close (File);
+                  end if;
+
+                  Send_Header_Only;
+
+                  return;
+            end case;
+         end;
 
          --  Checking if we have to close connection because of undefined
          --  message length coming from a user's stream. Or because of user
@@ -1681,6 +2283,13 @@ package body AWS.Server.HTTP_Utils is
          if With_Body then
             Send_Resource
               (Answer, File, Length, HTTP_Server.Self, Line_Index, C_Stat);
+
+            --  The source is closed by the ranges stream only if required,
+            --  the ranges stream itself must always be released.
+
+            if Ranged and then not Response.Close_Resource (Answer) then
+               Resources.Close (File);
+            end if;
          else
             --  RFC-2616 4.4
             --  ...
@@ -1713,17 +2322,22 @@ package body AWS.Server.HTTP_Utils is
 
          Set_General_Header (Status_Code);
 
-         Headers.Add
-           (Table => H_List,
-            Name  => Messages.Content_Type_Token,
-            Value => Response.Content_Type (Answer));
+         --  There is no content. A 1xx, 204 or 304 answer has no content in
+         --  any case, the Content-Length header must not be sent as it would
+         --  not be the length of the representation (RFC 9110 8.6 and
+         --  15.4.5).
 
-         --  There is no content
+         if Messages.With_Body (Status_Code) then
+            Headers.Add
+              (Table => H_List,
+               Name  => Messages.Content_Type_Token,
+               Value => Response.Content_Type (Answer));
 
-         Headers.Add
-           (Table => H_List,
-            Name  => Messages.Content_Length_Token,
-            Value => Utils.Image (Stream_Element_Offset'(0)));
+            Headers.Add
+              (Table => H_List,
+               Name  => Messages.Content_Length_Token,
+               Value => Utils.Image (Stream_Element_Offset'(0)));
+         end if;
 
          --  Send Cache-Control, Location, WWW-Authenticate and others
          --  user defined header lines.
@@ -1800,6 +2414,7 @@ package body AWS.Server.HTTP_Utils is
       ------------------------
 
       procedure Set_General_Header (Status_Code : Messages.Status_Code) is
+         use type Messages.Status_Code;
       begin
          --  The status line
 
@@ -1854,7 +2469,13 @@ package body AWS.Server.HTTP_Utils is
                         & "; path=/; Version=1");
          end if;
 
-         if Will_Close then
+         if Status_Code = Messages.S101 then
+            --  Switching protocols, the Connection header is set by the
+            --  answer with the Upgrade option.
+
+            null;
+
+         elsif Will_Close then
             --  We have decided to close connection after answering the client
             Headers.Add
               (H_List, Messages.Connection_Token, Value => "close");
@@ -1862,6 +2483,19 @@ package body AWS.Server.HTTP_Utils is
          else
             Headers.Add
               (H_List, Messages.Connection_Token, Value => "keep-alive");
+         end if;
+
+         --  Answer to a Range request
+
+         if Accept_Ranges then
+            Headers.Add (H_List, Messages.Accept_Ranges_Token, "bytes");
+         end if;
+
+         if Content_Range /= Null_Unbounded_String then
+            Headers.Add
+              (H_List,
+               Messages.Content_Range_Token,
+               To_String (Content_Range));
          end if;
       end Set_General_Header;
 
@@ -2019,172 +2653,6 @@ package body AWS.Server.HTTP_Utils is
       end loop;
    end Send_File_G;
 
-   ------------------------
-   -- Send_File_Ranges_G --
-   ------------------------
-
-   procedure Send_File_Ranges_G
-     (HTTP_Server : access AWS.Server.HTTP;
-      Line_Index  : Positive;
-      File        : in out Resources.File_Type;
-      Ranges      : String;
-      Chunk_Size  : Stream_Element_Count;
-      Length      : in out Resources.Content_Length_Type;
-      Answer      : in out Response.Data)
-   is
-      Boundary    : constant String := "aws_range_separator";
-      N_Range     : constant Positive := 1 + Fixed.Count (Ranges, ",");
-      N_Minus     : constant Natural  := Fixed.Count (Ranges, "-");
-      --  Number of ranges defined
-      Equal       : constant Natural := Fixed.Index (Ranges, "=");
-      First, Last : Positive;
-      Next_Size   : Stream_Element_Offset := Chunk_Size;
-
-      procedure Send_Range (R : String);
-      --  Send a single range as defined by R
-
-      procedure Send (Str : String; Last_One : Boolean := False) with Inline;
-
-      ----------
-      -- Send --
-      ----------
-
-      procedure Send (Str : String; Last_One : Boolean := False) is
-         Buffer : constant Stream_Element_Array :=
-                    Translator.To_Stream_Element_Array (Str);
-         First : Stream_Element_Offset := Buffer'First;
-         Last  : Stream_Element_Offset;
-      begin
-         loop
-            Last := Stream_Element_Offset'Min
-              (First + Next_Size - 1, Buffer'Last);
-
-            if Last_One and then Last = Buffer'Last then
-               Next_Size := 0;
-            end if;
-
-            Data (Buffer (First .. Last), Next_Size);
-            exit when Last = Buffer'Last;
-            First := Last + 1;
-         end loop;
-      end Send;
-
-      ----------------
-      -- Send_Range --
-      ----------------
-
-      procedure Send_Range (R : String) is
-         R_First  : Stream_Element_Offset;
-         R_Last   : Stream_Element_Offset;
-         R_Length : Stream_Element_Offset;
-      begin
-         if N_Range /= 1 then
-            --  Send the multipart/byteranges
-            Send ("--" & Boundary & CRLF);
-         end if;
-
-         Parse_Content_Range (R, Length, R_First, R_Last);
-
-         R_Length := R_Last - R_First + 1;
-
-         if N_Range /= 1 or else not Is_H2 then
-            --  Only issue the Content-Range & Content-Length header in HTTP/1
-            --  or if there is multiple ranges as this will be part of the
-            --  body.
-            --
-            --  Content-Range: bytes <first>-<last>/<length>
-
-            Send
-              (Messages.Content_Range_Token & ": bytes "
-               & Utils.Image (R_First) & "-"
-               & Utils.Image (R_Last)
-               & "/" & Utils.Image (Length)
-               & CRLF
-               & Messages.Content_Length (R_Length) & CRLF & CRLF);
-         end if;
-
-         Resources.Set_Index (File, R_First + 1);
-
-         declare
-            Buffer : Streams.Stream_Element_Array (1 .. Chunk_Size);
-            Sent   : Stream_Element_Offset := 0;
-            Size   : Stream_Element_Offset := 0;
-            Last   : Stream_Element_Offset;
-         begin
-            loop
-               Size := R_Length - Sent;
-
-               exit when Size = 0;
-
-               if Size > Next_Size then
-                  Size := Next_Size;
-               elsif N_Range = 1 then
-                  Next_Size := 0;
-               end if;
-
-               Resources.Read (File, Buffer (1 .. Size), Last);
-
-               exit when Last < Buffer'First;
-
-               Data (Buffer (1 .. Last), Next_Size);
-
-               Sent := @ + Last;
-
-               HTTP_Server.Slots.Check_Data_Timeout (Line_Index);
-            end loop;
-         end;
-      end Send_Range;
-
-   begin
-      --  In HTTP/2 mode the headers have already been taken care of
-
-      if not Is_H2 then
-         --  Check range definition
-
-         if N_Range /= N_Minus
-           or else Equal = 0
-           or else Ranges (Ranges'First .. Equal - 1) /= "bytes"
-         then
-            --  Range is wrong, let's send the whole file then
-            Send_File (HTTP_Server, Line_Index, File, 1, Chunk_Size, Length);
-            return;
-         end if;
-
-         if N_Range = 1 then
-            Send
-              (Messages.Content_Type (Response.Content_Type (Answer)) & CRLF);
-
-         else
-            --  Then we will send a multipart/byteranges
-
-            Send
-              (Messages.Content_Type
-                 (MIME.Multipart_Byteranges & "; boundary=" & Boundary)
-               & CRLF);
-         end if;
-      end if;
-
-      First := Equal + 1;
-
-      for K in 1 .. N_Range loop
-         if K = N_Range then
-            Last := Ranges'Last;
-         else
-            Last := Fixed.Index (Ranges (First .. Ranges'Last), ",") - 1;
-         end if;
-
-         Send_Range (Ranges (First .. Last));
-         First := Last + 2;
-      end loop;
-
-      --  End the multipart/byteranges message
-
-      if N_Range /= 1 then
-         --  Send the multipart/byteranges
-         Send ("--" & Boundary & "--" & CRLF, Last_One => True);
-      end if;
-   end Send_File_Ranges_G;
-
    -------------------
    -- Send_Resource --
    -------------------
@@ -2208,18 +2676,10 @@ package body AWS.Server.HTTP_Utils is
       --  Size of the buffer used to send the file with the chunked encoding.
       --  This is the maximum size of each chunk.
 
-      Ranges      : constant String :=
-                      Headers.Get_Values
-                        (Status.Header (C_Stat), Messages.Range_Token);
-      --  The ranges for partial sending if defined
-
       Close       : constant Boolean := Response.Close_Resource (Answer);
 
       procedure Send_File;
       --  Send file in one part
-
-      procedure Send_Ranges;
-      --  Send a set of ranges of file content
 
       procedure Send_File_Chunked;
       --  Send file in chunks, used in HTTP/1.1 and when the message length
@@ -2319,29 +2779,8 @@ package body AWS.Server.HTTP_Utils is
          end loop Send_Chunks;
       end Send_File_Chunked;
 
-      -----------------
-      -- Send_Ranges --
-      -----------------
-
-      procedure Send_Ranges is
-         procedure Send_Ranges_Content is
-           new Send_File_Ranges_G (Data_Received, Send_File_Content, False);
-      begin
-         Send_Ranges_Content
-           (HTTP_Server, Line_Index, File, Ranges, 4096, Length, Answer);
-      end Send_Ranges;
-
    begin
-      if Ranges /= "" and then Length /= Resources.Undefined_Length then
-         --  Range: header present, we need to send only the specified bytes
-
-         Net.Buffered.Put_Line
-           (Sock, Messages.Accept_Ranges_Token & ": bytes");
-         --  Only bytes supported
-
-         Send_Ranges;
-
-      elsif Status.HTTP_Version (C_Stat) = HTTP_10
+      if Status.HTTP_Version (C_Stat) = HTTP_10
         or else Length /= Resources.Undefined_Length
       then
          Net.Buffered.Put_Line
@@ -2454,5 +2893,117 @@ package body AWS.Server.HTTP_Utils is
          Path_Last   := Delimiter - 1;
       end if;
    end Split_Path;
+
+   -----------------------------
+   -- Transfer_Encoding_Error --
+   -----------------------------
+
+   function Transfer_Encoding_Error
+     (C_Stat : AWS.Status.Data) return Response.Data
+   is
+      use Ada.Strings.Fixed;
+      use Ada.Strings.Maps;
+
+      function Error
+        (Code : Messages.Status_Code; Message : String) return Response.Data
+      is
+        (Response.Build
+           (Status_Code  => Code,
+            Content_Type => MIME.Text_Plain,
+            Message_Body => Message));
+
+      List    : constant Headers.List := Status.Header (C_Stat);
+      Values  : constant String :=
+                  List.Get_Values (Messages.Transfer_Encoding_Token);
+      OWS     : constant Character_Set := To_Set (' ' & ASCII.HT);
+      First   : Positive := Values'First;
+      Sep     : Natural;
+      Codings : Natural := 0;
+      --  Number of transfer codings
+      Chunked : Natural := 0;
+      --  Number of chunked transfer codings
+      Final   : Boolean := False;
+      --  Set if the last transfer coding is chunked
+
+   begin
+      if not List.Exist (Messages.Transfer_Encoding_Token) then
+         return Answer : Response.Data do
+            Response.Set.Mode (Answer, Response.No_Data);
+         end return;
+      end if;
+
+      --  A Transfer-Encoding header in an HTTP/1.0 message makes its framing
+      --  faulty (RFC 9112 6.1).
+
+      if Status.HTTP_Version (C_Stat) = HTTP_10 then
+         return Error
+           (Messages.S400, "Transfer-Encoding is not supported in HTTP/1.0");
+      end if;
+
+      --  Parse the list of transfer codings, the empty elements are ignored
+      --  (RFC 9110 5.6.1) and the transfer coding parameters are skipped.
+
+      loop
+         Sep := Index (Values (First .. Values'Last), ",");
+
+         declare
+            Item  : constant String :=
+                      Trim
+                        (Values
+                           (First
+                            .. (if Sep = 0 then Values'Last else Sep - 1)),
+                         OWS, OWS);
+            Param : constant Natural := Index (Item, ";");
+            Name  : constant String :=
+                      Characters.Handling.To_Lower
+                        (Trim
+                           ((if Param = 0
+                             then Item
+                             else Item (Item'First .. Param - 1)),
+                            OWS, OWS));
+         begin
+            if Name /= "" then
+               Codings := Codings + 1;
+               Final := Name = "chunked";
+
+               if Final then
+                  Chunked := Chunked + 1;
+               end if;
+            end if;
+         end;
+
+         exit when Sep = 0;
+
+         First := Sep + 1;
+      end loop;
+
+      if not Final then
+         --  The chunked transfer coding must be the final coding, otherwise
+         --  the length of the message body cannot be determined (RFC 9112
+         --  6.3).
+
+         return Error
+           (Messages.S400, "chunked must be the final transfer coding");
+
+      elsif Chunked > 1 then
+         --  The chunked transfer coding must not be applied more than once
+         --  (RFC 9112 7).
+
+         return Error
+           (Messages.S400, "chunked transfer coding applied more than once");
+
+      elsif Codings > 1 then
+         --  The transfer codings other than chunked are not supported (RFC
+         --  9112 6.1).
+
+         return Error
+           (Messages.S501, "transfer coding not implemented: " & Values);
+
+      else
+         return Answer : Response.Data do
+            Response.Set.Mode (Answer, Response.No_Data);
+         end return;
+      end if;
+   end Transfer_Encoding_Error;
 
 end AWS.Server.HTTP_Utils;

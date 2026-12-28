@@ -1,0 +1,10 @@
+client connection preface
+   frames received: K_SETTINGS K_SETTINGS+ACK 
+acknowledgment of the server settings
+   frames received: K_PING+ACK 
+unexpected settings acknowledgment
+   frames received: K_PING+ACK 
+settings with only an unknown setting
+   frames received: K_SETTINGS+ACK 
+settings
+   frames received: K_SETTINGS+ACK 

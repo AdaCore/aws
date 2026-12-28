@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                      Copyright (C) 2021, AdaCore                         --
+--                     Copyright (C) 2021-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -53,6 +53,15 @@ package AWS.HTTP2.Frame.Headers is
      with Post => (Create'Result.Flags = Flags)
                   and then Create'Result.Kind = K_Headers;
    --  Create an HEADERS frame with given content and stream id
+
+   function Create
+     (Stream_Id : HTTP2.Stream_Id;
+      Content   : Stream_Element_Array;
+      Flags     : Flags_Type := 0) return Object
+     with Post => (Create'Result.Flags = Flags)
+                  and then Create'Result.Kind = K_Headers;
+   --  Create an HEADERS frame with the given header block fragment, already
+   --  encoded.
 
    function Get_Priority (Self : Object) return HTTP2.Frame.Priority.Payload
      with Pre => Self.Is_Defined and then Self.Has_Flag (Priority_Flag);

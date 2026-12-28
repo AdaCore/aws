@@ -1,0 +1,15 @@
+malformed request, upper case header name
+   RST_STREAM C_PROTOCOL_ERROR
+then a valid request on the same connection
+   answered with 5 bytes
+flow-control window overflow on a stream
+   RST_STREAM C_FLOW_CONTROL_ERROR
+then a valid request on the same connection
+   answered with 5 bytes
+header compression error
+   GOAWAY C_COMPRESSION_ERROR
+GOAWAY from the client after a request
+   answered with 100000 bytes
+answer without keep-alive
+   answered with 3 bytes
+   GOAWAY C_NO_ERROR

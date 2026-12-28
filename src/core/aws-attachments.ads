@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2004-2024, AdaCore                     --
+--                     Copyright (C) 2004-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -131,8 +131,10 @@ package AWS.Attachments is
      (Attachments  : in out List;
       Delete_Files : Boolean)
    with Post => Count (Attachments) = 0;
-   --  Reset the list to be empty. If Delete_Files is set to true the
-   --  attached files are removed from the file system.
+   --  Reset the list to be empty. If Delete_Files is set to true the files
+   --  of the attachments whose content is a file (see File above), including
+   --  the parts of alternative attachments, are removed from the file system.
+   --  The attachments whose content is in memory are not concerned.
 
    function Count (Attachments : List) return Natural with Inline;
    --  Returns the number of Attachments in the data

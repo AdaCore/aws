@@ -1,0 +1,9 @@
+ 10 requests reset before their body
+   request: answered
+ 10 PRIORITY frames on idle streams
+   request: answered
+ 5 large answers reset while being sent
+   request: answered
+130 requests, then frames on closed streams
+   request after WINDOW_UPDATE and RST_STREAM on closed streams: answered
+   DATA on a closed stream: GOAWAY C_STREAM_CLOSED

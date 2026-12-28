@@ -1,0 +1,14 @@
+HTTP/1, decoded size below limit
+   compressed size below limit and above 16k: TRUE
+   callback decoded size=40000 data ok=TRUE
+   status=200
+HTTP/1, decoded size above limit
+   compressed size below limit and above 16k: TRUE
+   status=413
+HTTP/2, decoded size below limit
+   compressed size below limit and above 16k: TRUE
+   callback decoded size=40000 data ok=TRUE
+   status=200
+HTTP/2, decoded size above limit
+   compressed size below limit and above 16k: TRUE
+   status=413

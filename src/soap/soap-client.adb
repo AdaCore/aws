@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2024, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -30,6 +30,7 @@
 with Ada.Streams;
 with Ada.Strings.Unbounded;
 
+with AWS.Client.HTTP_Utils;
 with AWS.Messages;
 with AWS.Response;
 with AWS.URL;
@@ -179,6 +180,17 @@ package body SOAP.Client is
          end if;
 
       else
+         --  Not a SOAP answer, report the error status code together with the
+         --  message body sent by the server (if any).
+
+         if AWS.Client.HTTP_Version (Connection) = AWS.HTTPv1 then
+            --  In HTTP/1 the connection is used in streaming mode (see above)
+            --  so the message body is still on the socket. It has to be read
+            --  explicitly to report the server error message.
+
+            AWS.Client.HTTP_Utils.Read_Error_Body (Connection, Response);
+         end if;
+
          return Message.Response.Error.Build
            (Faultcode   => Message.Response.Error.Faultcode
               (AWS.Messages.Status_Code'Image
