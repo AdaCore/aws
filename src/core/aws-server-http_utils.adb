@@ -592,7 +592,7 @@ package body AWS.Server.HTTP_Utils is
 
          Answer := Response.Build
            (Status_Code   => Messages.S403,
-            Content_Type  => "text/plain",
+            Content_Type  => MIME.Text_Plain,
             Message_Body  => "Request " & URI & ASCII.LF
             & " trying to reach resource above the Web root directory.");
 

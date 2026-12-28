@@ -564,12 +564,12 @@ package body AWS.Client.HTTP_Utils is
                      if G.Has_Data and then G.Has_Code_Message then
                         Result := Response.Build
                           (Status_Code  => G.Code,
-                           Content_Type => "text/plain",
+                           Content_Type => MIME.Text_Plain,
                            Message_Body => G.Message);
                      else
                         Result := Response.Build
                           (Status_Code  => Messages.S500,
-                           Content_Type => "text/plain",
+                           Content_Type => MIME.Text_Plain,
                            Message_Body =>
                              (if G.Has_Data then G.Data else ""));
                      end if;
@@ -702,7 +702,7 @@ package body AWS.Client.HTTP_Utils is
                else
                   Result := Response.Build
                     (Status_Code  => Messages.S500,
-                     Content_Type => "text/plain",
+                     Content_Type => MIME.Text_Plain,
                      Message_Body => "stream reset by the server, error "
                                      & Code'Image);
                end if;
