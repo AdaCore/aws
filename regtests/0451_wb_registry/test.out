@@ -9,6 +9,13 @@ known   : value=known
 missing : S404
 forged  : value=
 
+Context header
+known     : value=known
+forged    : context error
+parameter : value=known
+returned  : TRUE
+not found : []
+
 Pattern
 params=[12][/abc]
 params=[12][]

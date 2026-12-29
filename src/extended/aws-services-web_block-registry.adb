@@ -31,7 +31,9 @@ with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Containers.Vectors;
 with Ada.Strings.Hash;
 
+with AWS.Headers;
 with AWS.Parameters;
+with AWS.Response.Set;
 
 with GNAT.Regpat;
 
@@ -39,7 +41,12 @@ package body AWS.Services.Web_Block.Registry is
 
    use GNAT;
 
-   Context_Var : constant String := "CTX_WB";
+   Context_Var    : constant String := "CTX_WB";
+
+   Context_Header : constant String := "AWS-Context";
+   --  The context id can also be sent by the client with this header, and is
+   --  always returned with it. This name is used by the Web Block Javascript
+   --  runtime, see aws_kernel.tjs.
 
    type Lazy_Handler is new Templates.Dynamic.Lazy_Tag with record
       Request      : aliased Status.Data;
@@ -122,8 +129,8 @@ package body AWS.Services.Web_Block.Registry is
    Pattern_URL_Vector : Pattern_URL_Container.Vector;
 
    function Context_Id (Request : Status.Data) return String;
-   --  Returns the context id sent with the request, or an empty string if
-   --  there is none.
+   --  Returns the context id sent with the request (as a parameter or with the
+   --  corresponding header), or an empty string if there is none.
 
    function Is_Type
      (Content_Type : Unbounded_String; Media_Type : String) return Boolean;
@@ -174,6 +181,9 @@ package body AWS.Services.Web_Block.Registry is
             To_String (P.Content),
             Status_Code   => Status_Code,
             Cache_Control => Cache_Control);
+
+         Response.Set.Add_Header
+           (Data, Context_Header, Web_Block.Context.Image (P.Ctx_Id));
       end if;
 
       --  Return the new context
@@ -211,8 +221,14 @@ package body AWS.Services.Web_Block.Registry is
    ----------------
 
    function Context_Id (Request : Status.Data) return String is
+      Ctx : constant String :=
+              Parameters.Get (Status.Parameters (Request), Context_Var);
    begin
-      return Parameters.Get (Status.Parameters (Request), Context_Var);
+      if Ctx = "" then
+         return Status.Header (Request).Get (Context_Header);
+      else
+         return Ctx;
+      end if;
    end Context_Id;
 
    -----------------

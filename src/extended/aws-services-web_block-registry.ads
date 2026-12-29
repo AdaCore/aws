@@ -146,11 +146,13 @@ package AWS.Services.Web_Block.Registry is
       Context_Error : String := "") return Response.Data;
    --  Same as above but returns a standard Web page. If Context is set it
    --  is the initial value and will be setup at the end to correspond to
-   --  the recorded new context.
+   --  the recorded new context. The id of the new context is also returned
+   --  with the header AWS-Context.
 
    function Get_Context
      (Request : Status.Data) return Web_Block.Context.Object;
-   --  Gets the proper context object for this request. Note that if the
+   --  Gets the proper context object for this request. The context id is given
+   --  by the parameter CTX_WB or by the header AWS-Context. Note that if the
    --  context object is modified outside of the Web_Block framework it must be
    --  passed to the Build or Parse procedure above.
 

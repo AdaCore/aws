@@ -17,7 +17,8 @@
 ------------------------------------------------------------------------------
 
 --  Check the Web_Block registry: the required contexts, the optional groups
---  of the URL patterns, and the injection of the context id.
+--  of the URL patterns, the injection of the context id and the AWS-Context
+--  header.
 
 with Ada.Strings.Fixed;
 with Ada.Strings.Maps;
@@ -26,6 +27,7 @@ with Ada.Text_IO;
 
 with AWS.Client;
 with AWS.Config.Set;
+with AWS.Headers;
 with AWS.Messages;
 with AWS.MIME;
 with AWS.Response;
@@ -51,8 +53,11 @@ procedure WB_Registry is
    --  Main callback. The context error page is not set if the request has the
    --  parameter "noerror".
 
-   function Get (URI : String) return String;
-   --  Get the page content
+   function Get (URI : String; CID : String := "") return String;
+   --  Get the page content, CID is sent with the AWS-Context header
+
+   function Get_CID (URI : String) return String;
+   --  Get the value of the AWS-Context header of the response
 
    procedure Has_Context (URI : String);
    --  Check that a valid context id has been injected into the page
@@ -90,12 +95,18 @@ procedure WB_Registry is
    -- Get --
    ---------
 
-   function Get (URI : String) return String is
+   function Get (URI : String; CID : String := "") return String is
       use type Messages.Status_Code;
 
-      R : constant Response.Data :=
-            Client.Get (Server.Status.Local_URL (WS) & URI);
+      H : Headers.List;
+      R : Response.Data;
    begin
+      if CID /= "" then
+         H.Add ("AWS-Context", CID);
+      end if;
+
+      R := Client.Get (Server.Status.Local_URL (WS) & URI, Headers => H);
+
       if Response.Status_Code (R) = Messages.S200 then
          return Strings.Fixed.Trim
            (Response.Message_Body (R),
@@ -105,6 +116,14 @@ procedure WB_Registry is
          return Response.Status_Code (R)'Image;
       end if;
    end Get;
+
+   -------------
+   -- Get_CID --
+   -------------
+
+   function Get_CID (URI : String) return String is
+     (Response.Header
+        (Client.Get (Server.Status.Local_URL (WS) & URI), "AWS-Context"));
 
    -----------------
    -- Has_Context --
@@ -225,6 +244,16 @@ begin
       Text_IO.Put_Line ("missing : " & Get ("/value?noerror=1"));
       Text_IO.Put_Line
         ("forged  : " & Get ("/value?noerror=1&CTX_WB=" & Forged_Id));
+
+      Text_IO.New_Line;
+      Text_IO.Put_Line ("Context header");
+      Text_IO.Put_Line ("known     : " & Get ("/value", CID));
+      Text_IO.Put_Line ("forged    : " & Get ("/value", Forged_Id));
+      Text_IO.Put_Line
+        ("parameter : " & Get ("/value?CTX_WB=" & CID, Forged_Id));
+      Text_IO.Put_Line
+        ("returned  : " & Boolean'Image (Get_CID ("/start") = CID));
+      Text_IO.Put_Line ("not found : [" & Get_CID ("/unknown") & ']');
    end;
 
    Text_IO.New_Line;
