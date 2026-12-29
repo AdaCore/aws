@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                       Copyright (C) 2014, AdaCore                        --
+--                     Copyright (C) 2014-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -39,6 +39,15 @@ package body AWS.Net.WebSocket.Registry.Utils is
    begin
       return Net.WebSocket.Registry.Register (WebSocket);
    end Register;
+
+   ----------------
+   -- Unregister --
+   ----------------
+
+   procedure Unregister (WebSocket : Object'Class) is
+   begin
+      Net.WebSocket.Registry.Unregister (WebSocket);
+   end Unregister;
 
    -----------
    -- Watch --

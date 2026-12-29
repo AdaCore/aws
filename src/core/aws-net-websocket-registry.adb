@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2012-2025, AdaCore                     --
+--                     Copyright (C) 2012-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -1472,6 +1472,15 @@ package body AWS.Net.WebSocket.Registry is
         new Message_Sender_Set (1 .. Config.Max_WebSocket_Handler);
    end Start;
 
+   ----------------
+   -- Unregister --
+   ----------------
+
+   procedure Unregister (WebSocket : Object'Class) is
+   begin
+      DB.Unregister (WebSocket);
+   end Unregister;
+
    -----------
    -- Watch --
    -----------
@@ -1479,6 +1488,8 @@ package body AWS.Net.WebSocket.Registry is
    procedure Watch (WebSocket : in out Object_Class) is
       WS : constant Object_References.Reference_Type := WebSocket.Get;
    begin
+      WS.State.Owns_Socket := True;
+
       --  Send a Connection_Open message
 
       WS.State.Kind := Connection_Open;

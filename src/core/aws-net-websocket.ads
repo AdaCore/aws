@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2012-2024, AdaCore                     --
+--                     Copyright (C) 2012-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -89,6 +89,11 @@ package AWS.Net.WebSocket is
    --  provided. It is also needed when deriving from WebSocket.
    --
    --  This function must be registered via AWS.Net.WebSocket.Registry.Register
+   --
+   --  Note that the returned object is copied into the registry, a reference
+   --  to it must not be kept by the constructor. To send a message to this
+   --  WebSocket from outside of the callbacks below use the UID (see Get_UID)
+   --  with AWS.Net.WebSocket.Registry.Send.
 
    procedure On_Message (Socket : in out Object; Message : String) is null;
    --  Default implementation does nothing, it needs to be overriden by the
@@ -268,6 +273,10 @@ private
       Kind          : Kind_Type := Unknown;
       Errno         : Interfaces.Unsigned_16 := Interfaces.Unsigned_16'Last;
       Last_Activity : Calendar.Time;
+      Owns_Socket   : Boolean := False;
+      --  On the server side the underlying socket is owned by the HTTP server
+      --  until the WebSocket has been accepted. Set to True at this point, the
+      --  WebSocket is then responsible for releasing the socket.
    end record;
    type Internal_State_Access is access Internal_State;
 

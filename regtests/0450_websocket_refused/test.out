@@ -1,0 +1,16 @@
+- refused by constructor
+/deny refused
+/raise refused
+/echo accepted
+registered: FALSE, user's data: 42
+- exception in On_Open
+/echo accepted
+registered: FALSE, user's data: 42
+/echo accepted
+registered: FALSE, user's data: 42
+- too many WebSocket
+/echo refused
+/echo refused
+registered: FALSE, user's data: 42
+/echo accepted
+registered: FALSE, user's data: 42

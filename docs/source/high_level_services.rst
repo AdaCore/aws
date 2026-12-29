@@ -1573,6 +1573,18 @@ from `AWS.Net.WebSocket.Object` and redefine at least two methods
           (AWS.Net.WebSocket.Create (Socket, Request)) with null record);
    end Create;
 
+  The object returned by the constructor is copied into the WebSocket
+  registry, only this copy is passed to the callbacks (`On_Open`,
+  `On_Message`...). So the constructor must not keep a reference to the
+  object it returns, and a user's component requiring a deep copy must be a
+  controlled type. To send messages from outside of the callbacks, record
+  the WebSocket's UID in `On_Open` and use it as recipient::
+
+   UID := Socket.Get_UID;
+   ...
+   Net.WebSocket.Registry.Send
+     (Net.WebSocket.Registry.Create (UID), "a message");
+
   It is also possible to deny the handshake by returning an object from
   AWS.Net.WebSocket.Handshake_Error.
 
