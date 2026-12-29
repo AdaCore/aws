@@ -428,7 +428,7 @@ package body AWS.Server is
             begin
                Answer := Response.Build
                  (Status_Code  => Messages.S500,
-                  Content_Type => "text/plain",
+                  Content_Type => MIME.Text_Plain,
                   Message_Body => Exception_Message (E));
 
                AWS.Log.Write
