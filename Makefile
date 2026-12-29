@@ -169,7 +169,7 @@ ${MODULES_CHECK}: force
 
 #  build awsres tool as needed by wsdl2aws
 
-build-awsres-tool-native:
+build-awsres-tool-native: build-lib-native
 	$(TOOLS_GPR) $(GPRBUILD) -p $(GPROPTS) $(TOOLS_GPROPTS) $(GPR_STATIC) \
 		-XTO_BUILD=awsres.adb tools.gpr
 
