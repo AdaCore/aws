@@ -1,0 +1,35 @@
+<html>
+  <head>
+    <title>aws_compat.tjs</title>
+    @@INCLUDE@@ we_js/aws.tjs
+    <script type="text/javascript">
+      var dom_loaded = 0;
+      document.observe("dom:loaded", function () { dom_loaded++; });
+    </script>
+  </head>
+  <body>
+    <div id="outer"><div id="box"><p id="p1" class="x">1</p>
+      <p id="p2">2</p><p id="p3" class="x">3</p></div></div>
+
+    <form id="cform" action="/echo_html" method="post">
+      <input type="hidden" name="none" value="x" disabled>
+      <input id="cf_text" type="text" name="text" value="a&amp;b">
+      <input id="cf_on" type="checkbox" name="on" value="y" checked>
+      <input id="cf_off" type="checkbox" name="off" value="n">
+      <select id="cf_one" name="one"><option value="1">one</option>
+        <option value="2" selected>two</option></select>
+      <select id="cf_multi" name="multi" multiple>
+        <option value="1" selected>1</option><option value="2">2</option>
+        <option value="3" selected>3</option></select>
+      <input type="text" name="dup" value="1">
+      <input type="text" name="dup" value="2">
+      <input type="button" name="b" value="B">
+      <input type="submit" name="go" value="1">
+      <button type="submit" name="stop" value="2">x</button>
+    </form>
+
+    <ul id="cl1"><li id="cl1_a">a</li><li id="cl1_b">b</li></ul>
+    <ul id="cl2"><li id="cl2_c">c</li></ul>
+    <script src="/checks.js" type="text/javascript"></script>
+  </body>
+</html>

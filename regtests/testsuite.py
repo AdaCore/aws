@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 #                              Ada Web Server
 #
-#                     Copyright (C) 2003-2024, AdaCore
+#                     Copyright (C) 2003-2026, AdaCore
 #
 #  This library is free software; you can redistribute it and/or modify
 #  This is free software;  you can redistribute it  and/or modify it
@@ -22,6 +22,7 @@ This module is the main driver for AWS testsuite
 """
 import logging
 import os
+import shutil
 import sys
 import argparse
 from pathlib import Path
@@ -34,6 +35,25 @@ from e3.testsuite.driver.adacore import AdaCoreLegacyTestDriver
 from e3.testsuite.testcase_finder import ParsedTest, TestFinder
 
 script_directory = os.path.dirname(os.path.abspath(sys.argv[0]))
+
+def find_browser():
+    """Return the Web browser to use for the JavaScript tests, or None.
+
+    AWS_TEST_BROWSER can be set to use a specific one, it must support the
+    Chromium command line options.
+    """
+    names = ("chromium", "chromium-browser", "google-chrome")
+
+    if "AWS_TEST_BROWSER" in os.environ:
+        names = (os.environ["AWS_TEST_BROWSER"],)
+
+    for name in names:
+        path = shutil.which(name)
+        if path is not None:
+            return path
+
+    return None
+
 
 class AWSTestFinder(TestFinder):
     """Look for testcase in directories which contains a test.py file.
@@ -87,6 +107,14 @@ class AWSTestsuite(Testsuite):
                 discs += tags_file.read().strip().split(",")
         except IOError:
             sys.exit("Cannot find testsuite.tags. Please run make setup")
+
+        # The JavaScript tests need a Web browser on the machine running the
+        # test programs.
+        browser = None if self.env.is_cross else find_browser()
+
+        if browser is not None:
+            discs.append("browser")
+            os.environ["AWS_TEST_BROWSER"] = browser
 
         logging.debug(
             "Running the testsuite with the following discriminants: %s"

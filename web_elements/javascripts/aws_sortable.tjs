@@ -20,10 +20,5 @@
    list.push("@_$5_@");
 @@END_IF@@
 
-   list.each (function (item) {
-      Sortable.create(item,
-   	{dropOnEmpty:true,containment:list,constraint:false});
-      var elm = document.getElementById (item);
-      elm.style.cursor = 'move';
-    });
+   AWS.Sortable.create (list);
 </script>

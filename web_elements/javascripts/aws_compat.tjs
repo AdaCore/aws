@@ -1,0 +1,1254 @@
+@@----------------------------------------------------------------------------
+@@--                              Ada Web Server
+@@--
+@@--                        Copyright (C) 2026, AdaCore
+@@--
+@@--  This library is free software;  you can redistribute it and/or modify
+@@--  it under terms of the  GNU General Public License  as published by the
+@@--  Free Software  Foundation;  either version 3,  or (at your  option) any
+@@--  later version. This library is distributed in the hope that it will be
+@@--  useful, but WITHOUT ANY WARRANTY;  without even the implied warranty of
+@@--  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+@@--
+@@--  As a special exception under Section 7 of GPL version 3, you are
+@@--  granted additional permissions described in the GCC Runtime Library
+@@--  Exception, version 3.1, as published by the Free Software Foundation.
+@@--
+@@--  You should have received a copy of the GNU General Public License and
+@@--  a copy of the GCC Runtime Library Exception along with this program;
+@@--  see the files COPYING3 and COPYING.RUNTIME respectively.  If not, see
+@@--  <http://www.gnu.org/licenses/>.
+@@--
+@@----------------------------------------------------------------------------
+
+@@--
+@@--  The most common functions of the Prototype and Scriptaculous frameworks,
+@@--  which were loaded by aws.tjs in previous versions, for the applications
+@@--  using them in their own code. AWS does not use them.
+@@--
+@@--  Nothing is done if Prototype is already loaded, and a name which is
+@@--  already defined ($ for example) is never replaced. See the documentation
+@@--  for the list of what is not supported.
+
+(function () {
+
+   if (typeof Prototype != 'undefined') return;
+
+   @@--------------------------------------------------------------- HELPERS
+
+   @@-- --------------------------------
+   @@-- Define a global. The window property is checked, as an element having
+   @@-- this id is also visible as a global.
+
+   function global (name, value)
+   {
+      if (!Object.prototype.hasOwnProperty.call(window, name)) {
+         window[name] = value;
+      }
+   }
+
+   @@-- --------------------------------
+   @@-- Add the missing attributes into target, they are not enumerable
+
+   function complete (target, attributes)
+   {
+      for (var name in attributes) {
+         if (!(name in target)) {
+            Object.defineProperty
+               (target, name, {value:        attributes[name],
+                               configurable: true,
+                               writable:     true});
+         }
+      }
+   }
+
+   @@-- --------------------------------
+   @@-- Add functions having an element as first parameter as methods
+
+   function methods (target, functions)
+   {
+      var result = {};
+
+      Object.keys(functions).forEach(function (name) {
+         result[name] = function () {
+            return functions[name].apply
+               (null, [this].concat(Array.from(arguments)));
+         };
+      });
+
+      complete (target, result);
+   }
+
+   function merge (first, second)
+   {
+      return Object.assign({}, first, second);
+   }
+
+   @@-- --------------------------------
+   @@-- Returns an array of elements with the methods each and invoke
+
+   function list (elements)
+   {
+      var result = Array.from(elements);
+
+      complete (result, {
+         each : function (action, context) {
+            result.forEach(function (elm, k) {
+               action.call(context, elm, k);
+            });
+            return result;
+         },
+         invoke : function (name) {
+            var pars = Array.prototype.slice.call(arguments, 1);
+            return result.map(function (elm) {
+               return elm[name].apply(elm, pars);
+            });
+         }
+      });
+
+      return result;
+   }
+
+   function get (elm)
+   {
+      return typeof elm == 'string' ? document.getElementById(elm) : elm;
+   }
+
+   function find (selectors, root)
+   {
+      return list ((root || document).querySelectorAll(selectors.join(', ')));
+   }
+
+   function report (e)
+   {
+      console.error('AWS compatibility', e);
+   }
+
+   @@-- --------------------------------
+   @@-- The JavaScript code in an HTML text
+
+   var scripts = /<script[^>]*>([\S\s]*?)<\/script\s*>/gi;
+
+   function run (code)
+   {
+      var script = document.createElement('script');
+
+      script.text = code;
+      document.head.appendChild(script);
+      script.remove();
+   }
+
+   function without_scripts (html)
+   {
+      return html.replace(scripts, '');
+   }
+
+   function run_scripts (html)
+   {
+      Array.from(html.matchAll(scripts)).forEach(function (script) {
+         if (script[1].trim() != '') {
+            setTimeout(function () { run (script[1]); }, 10);
+         }
+      });
+   }
+
+   function to_html (content)
+   {
+      return content == null ? '' : String(content);
+   }
+
+   @@-- --------------------------------
+   @@-- Encode the attributes of an object, or a string already encoded
+
+   function to_query (pars)
+   {
+      if (typeof pars == 'string') return pars;
+
+      var result = [];
+
+      Object.keys(pars || {}).forEach(function (name) {
+         var value = pars[name];
+         var key   = encodeURIComponent(name);
+
+         if (value != null && typeof value == 'object'
+             && !Array.isArray(value))
+            return;
+
+         (Array.isArray(value) ? value : [value]).forEach(function (v) {
+            result.push(v === undefined
+                        ? key : key + '=' + encodeURIComponent(to_html (v)));
+         });
+      });
+
+      return result.join('&');
+   }
+
+   @@--------------------------------------------------------------- ELEMENT
+
+   var places = {before: 'beforebegin', top:   'afterbegin',
+                 bottom: 'beforeend',   after: 'afterend'};
+
+   @@-- --------------------------------
+   @@-- Returns the element number index matching expression (a selector or
+   @@-- directly the index), following the given link.
+
+   function follow (elm, link, expression, index)
+   {
+      if (typeof expression == 'number') {
+         index      = expression;
+         expression = null;
+      }
+
+      index = index || 0;
+
+      for (elm = get (elm)[link]; elm != null; elm = elm[link]) {
+         if ((!expression || elm.matches(expression)) && index-- == 0) {
+            return elm;
+         }
+      }
+      return undefined;
+   }
+
+   var element = {
+      visible : function (elm)
+      {
+         return get (elm).style.display != 'none';
+      },
+
+      show : function (elm)
+      {
+         elm = get (elm);
+         elm.style.display = '';
+         return elm;
+      },
+
+      hide : function (elm)
+      {
+         elm = get (elm);
+         elm.style.display = 'none';
+         return elm;
+      },
+
+      toggle : function (elm)
+      {
+         return element.visible (elm) ? element.hide (elm)
+                                      : element.show (elm);
+      },
+
+      remove : function (elm)
+      {
+         elm = get (elm);
+         elm.parentNode.removeChild(elm);
+         return elm;
+      },
+
+      update : function (elm, content)
+      {
+         elm = get (elm);
+
+         if (content instanceof Node) {
+            elm.replaceChildren(content);
+         } else {
+            var html = to_html (content);
+            elm.innerHTML = without_scripts (html);
+            run_scripts (html);
+         }
+         return elm;
+      },
+
+      replace : function (elm, content)
+      {
+         elm = get (elm);
+
+         if (content instanceof Node) {
+            elm.parentNode.replaceChild(content, elm);
+         } else {
+            var html = to_html (content);
+            elm.outerHTML = without_scripts (html);
+            run_scripts (html);
+         }
+         return elm;
+      },
+
+      insert : function (elm, content)
+      {
+         elm = get (elm);
+
+         if (content == null || typeof content != 'object'
+             || content instanceof Node)
+         {
+            content = {bottom: content};
+         }
+
+         for (var position in content) {
+            var place = places[position.toLowerCase()];
+
+            if (content[position] instanceof Node) {
+               elm.insertAdjacentElement(place, content[position]);
+            } else {
+               var html = to_html (content[position]);
+               elm.insertAdjacentHTML(place, without_scripts (html));
+               run_scripts (html);
+            }
+         }
+         return elm;
+      },
+
+      hasClassName : function (elm, name)
+      {
+         return get (elm).classList.contains(name);
+      },
+
+      addClassName : function (elm, name)
+      {
+         elm = get (elm);
+         elm.classList.add.apply(elm.classList, words (name));
+         return elm;
+      },
+
+      removeClassName : function (elm, name)
+      {
+         elm = get (elm);
+         elm.classList.remove.apply(elm.classList, words (name));
+         return elm;
+      },
+
+      toggleClassName : function (elm, name)
+      {
+         elm = get (elm);
+         elm.classList.toggle(name);
+         return elm;
+      },
+
+      setStyle : function (elm, styles)
+      {
+         elm = get (elm);
+
+         if (typeof styles == 'string') {
+            elm.style.cssText += ';' + styles;
+         } else {
+            for (var name in styles) {
+               elm.style.setProperty(css_name (name), styles[name]);
+            }
+         }
+         return elm;
+      },
+
+      getStyle : function (elm, name)
+      {
+         elm  = get (elm);
+         name = css_name (name);
+
+         var value = elm.style.getPropertyValue(name);
+
+         if (!value || value == 'auto') {
+            value = getComputedStyle(elm).getPropertyValue(name);
+         }
+         if (name == 'opacity') return value ? parseFloat(value) : 1.0;
+         return value == 'auto' ? null : value;
+      },
+
+      readAttribute : function (elm, name)
+      {
+         return get (elm).getAttribute(name);
+      },
+
+      writeAttribute : function (elm, name, value)
+      {
+         elm = get (elm);
+
+         var attributes = name;
+
+         if (typeof name != 'object') {
+            attributes = {};
+            attributes[name] = value === undefined ? true : value;
+         }
+
+         for (var attr in attributes) {
+            var v = attributes[attr];
+            var n = {className: 'class', htmlFor: 'for'}[attr] || attr;
+
+            if (v === false || v == null) {
+               elm.removeAttribute(n);
+            } else {
+               elm.setAttribute(n, v === true ? n : v);
+            }
+         }
+         return elm;
+      },
+
+      up : function (elm, expression, index)
+      {
+         return follow (elm, 'parentElement', expression, index);
+      },
+
+      next : function (elm, expression, index)
+      {
+         return follow (elm, 'nextElementSibling', expression, index);
+      },
+
+      previous : function (elm, expression, index)
+      {
+         return follow (elm, 'previousElementSibling', expression, index);
+      },
+
+      down : function (elm, expression, index)
+      {
+         if (typeof expression == 'number') {
+            index      = expression;
+            expression = null;
+         }
+         return get (elm).querySelectorAll(expression || '*')[index || 0];
+      },
+
+      select : function (elm)
+      {
+         return find (Array.prototype.slice.call(arguments, 1), get (elm));
+      },
+
+      observe       : observe,
+      stopObserving : stop_observing,
+      fire          : fire
+   };
+
+   function words (names)
+   {
+      return names.split(/\s+/).filter(function (name) { return name != ''; });
+   }
+
+   function css_name (name)
+   {
+      return name == 'cssFloat' ? 'float' : name.replace(/[A-Z]/g, '-$&')
+                                                .toLowerCase();
+   }
+
+   @@----------------------------------------------------------------- EVENT
+
+   @@-- The handlers, needed as stopObserving can be called without any
+
+   var handlers = new WeakMap();
+
+   function observe (elm, name, handler)
+   {
+      elm = get (elm);
+
+      var known = handlers.get(elm) || [];
+
+      if (!known.some(function (h) {
+         return h.name == name && h.handler == handler; }))
+      {
+         known.push({name: name, handler: handler});
+         handlers.set(elm, known);
+         elm.addEventListener(name, handler);
+      }
+      return elm;
+   }
+
+   function stop_observing (elm, name, handler)
+   {
+      elm = get (elm);
+
+      handlers.set(elm, (handlers.get(elm) || []).filter(function (h) {
+         if ((name && h.name != name) || (handler && h.handler != handler)) {
+            return true;
+         }
+         elm.removeEventListener(h.name, h.handler);
+         return false;
+      }));
+      return elm;
+   }
+
+   function fire (elm, name, memo, bubble)
+   {
+      var event = new CustomEvent(name, {bubbles:    bubble !== false,
+                                         cancelable: true});
+      event.eventName = name;
+      event.memo      = memo || {};
+      get (elm).dispatchEvent(event);
+      return event;
+   }
+
+   var event_methods = {
+      stop : function (event)
+      {
+         event.preventDefault();
+         event.stopPropagation();
+         event.stopped = true;
+      },
+
+      element : function (event)
+      {
+         var node = event.target;
+         return node && node.nodeType == 3 ? node.parentNode : node;
+      },
+
+      findElement : function (event, expression)
+      {
+         var node = event_methods.element (event);
+
+         if (!expression) return node;
+         return node && node.closest ? node.closest(expression) || undefined
+                                     : undefined;
+      }
+   };
+
+   var keys = {
+      KEY_BACKSPACE: 8,  KEY_TAB:    9,  KEY_RETURN:   13, KEY_ESC:    27,
+      KEY_LEFT:      37, KEY_UP:     38, KEY_RIGHT:    39, KEY_DOWN:   40,
+      KEY_DELETE:    46, KEY_HOME:   36, KEY_END:      35, KEY_PAGEUP: 33,
+      KEY_PAGEDOWN:  34, KEY_INSERT: 45
+   };
+
+   @@------------------------------------------------------------------ FORM
+
+   var field = {
+      @@--  The value, an array for a multiple select, null if there is none
+
+      getValue : function (elm)
+      {
+         elm = get (elm);
+
+         if (elm.type == 'checkbox' || elm.type == 'radio') {
+            return elm.checked ? elm.value : null;
+         } else if (elm.type == 'select-multiple') {
+            if (elm.options.length == 0) return null;
+            return Array.from(elm.selectedOptions).map(function (option) {
+               return option.value;
+            });
+         } else if (elm.type == 'select-one') {
+            return elm.selectedIndex >= 0 ? elm.value : null;
+         }
+         return elm.value;
+      },
+
+      setValue : function (elm, value)
+      {
+         elm = get (elm);
+
+         if (elm.type == 'checkbox' || elm.type == 'radio') {
+            elm.checked = !!value;
+         } else if (elm.tagName == 'SELECT' && Array.isArray(value)) {
+            Array.from(elm.options).forEach(function (option) {
+               option.selected = value.map(String).includes(option.value);
+            });
+         } else if (elm.tagName == 'SELECT') {
+            var option = Array.from(elm.options).find(function (option) {
+               return option.value == value;
+            });
+            if (option) option.selected = true;
+         } else {
+            elm.value = value;
+         }
+         return elm;
+      },
+
+      clear : function (elm)
+      {
+         elm = get (elm);
+         elm.value = '';
+         return elm;
+      },
+
+      present : function (elm)
+      {
+         return get (elm).value != '';
+      },
+
+      activate : function (elm)
+      {
+         elm = get (elm);
+         elm.focus();
+         if (elm.matches('input, textarea')
+             && !/^(button|reset|submit)$/.test(elm.type))
+         {
+            elm.select();
+         }
+         return elm;
+      },
+
+      enable : function (elm)
+      {
+         elm = get (elm);
+         elm.disabled = false;
+         return elm;
+      },
+
+      disable : function (elm)
+      {
+         elm = get (elm);
+         elm.disabled = true;
+         return elm;
+      },
+
+      serialize : function (elm)
+      {
+         elm = get (elm);
+
+         var value = field.getValue (elm);
+         var pars  = {};
+
+         if (elm.disabled || !elm.name || value == null) return '';
+
+         pars[elm.name] = value;
+         return to_query (pars);
+      }
+   };
+
+   var form = {
+      getElements : function (elm)
+      {
+         return find (['input', 'select', 'textarea', 'button'], get (elm));
+      },
+
+      @@--  Returns a string, or an object if options is true. The option
+      @@--  submit is the name of the submit button to use, false for none.
+
+      serialize : function (elm, options)
+      {
+         if (typeof options != 'object') options = {hash: !!options};
+
+         var pars      = {};
+         var text      = [];
+         var submitted = options.submit === false;
+
+         form.getElements (elm).forEach(function (item) {
+            var name  = item.name;
+            var value = field.getValue (item);
+
+            if (!name || item.disabled || value == null
+                || item.type == 'file')
+               return;
+
+            if (item.type == 'submit') {
+               if (submitted || (options.submit && options.submit != name)) {
+                  return;
+               }
+               submitted = true;
+            }
+
+            text.push(encodeURIComponent(name) + '='
+                      + encodeURIComponent(value));
+
+            if (Object.prototype.hasOwnProperty.call(pars, name)) {
+               pars[name] = [].concat(pars[name], [value]);
+            } else {
+               pars[name] = value;
+            }
+         });
+
+         return options.hash === undefined || options.hash
+            ? pars : text.join('&');
+      },
+
+      reset : function (elm)
+      {
+         elm = get (elm);
+         HTMLFormElement.prototype.reset.call(elm);
+         return elm;
+      },
+
+      enable : function (elm)
+      {
+         form.getElements (elm).forEach(field.enable);
+         return get (elm);
+      },
+
+      disable : function (elm)
+      {
+         form.getElements (elm).forEach(field.disable);
+         return get (elm);
+      },
+
+      findFirstElement : function (elm)
+      {
+         var items = form.getElements (elm).filter(function (item) {
+            return item.type != 'hidden' && !item.disabled;
+         });
+         var ordered = items.filter(function (item) {
+            return item.hasAttribute('tabindex') && item.tabIndex >= 0;
+         }).sort(function (a, b) { return a.tabIndex - b.tabIndex; });
+
+         return ordered[0] || items.find(function (item) {
+            return item.tagName != 'BUTTON';
+         });
+      },
+
+      focusFirstElement : function (elm)
+      {
+         var item = form.findFirstElement (elm);
+
+         if (item) field.activate (item);
+         return get (elm);
+      },
+
+      request : function (elm, options)
+      {
+         elm     = get (elm);
+         options = merge ({}, options);
+
+         var pars = options.parameters;
+
+         if (typeof pars == 'string') {
+            var values = {};
+            new URLSearchParams(pars).forEach(function (value, name) {
+               values[name] = name in values
+                  ? [].concat(values[name], value) : value;
+            });
+            pars = values;
+         }
+
+         options.parameters = merge (form.serialize (elm, true), pars);
+
+         if (elm.hasAttribute('method') && !options.method) {
+            options.method = elm.getAttribute('method');
+         }
+
+         return new ajax.Request
+            (elm.getAttribute('action') || window.location.href, options);
+      }
+   };
+
+   @@------------------------------------------------------------------ AJAX
+
+   var states = ['Uninitialized', 'Loading', 'Loaded', 'Interactive',
+                 'Complete'];
+
+   var ajax = {
+      activeRequestCount : 0,
+
+      Responders : {
+         responders : [],
+
+         register : function (responder)
+         {
+            if (!this.responders.includes(responder)) {
+               this.responders.push(responder);
+            }
+         },
+
+         unregister : function (responder)
+         {
+            this.responders = this.responders.filter(function (r) {
+               return r != responder;
+            });
+         },
+
+         dispatch : function (name, request, transport, json)
+         {
+            this.responders.slice().forEach(function (responder) {
+               if (typeof responder[name] == 'function') {
+                  try {
+                     responder[name] (request, transport, json);
+                  } catch (e) {
+                     report (e);
+                  }
+               }
+            });
+         }
+      },
+
+      @@-- --------------------------------
+      @@-- new Ajax.Request (url, options)
+
+      Request : function (url, options)
+      {
+         this.prepare (options);
+         this.request (url);
+      },
+
+      @@-- --------------------------------
+      @@-- new Ajax.Updater (container, url, options)
+
+      Updater : function (container, url, options)
+      {
+         var request     = this;
+         var on_complete = (options || {}).onComplete;
+
+         this.container = {
+            success: container.success || container,
+            failure: container.failure
+                     || (container.success ? null : container)};
+
+         this.prepare (merge (options, {
+            onComplete: function (response, json) {
+               request.updateContent (response.responseText);
+               if (typeof on_complete == 'function') {
+                  on_complete (response, json);
+               }
+            }}));
+         this.request (url);
+      },
+
+      @@-- --------------------------------
+      @@-- new Ajax.PeriodicalUpdater (container, url, options)
+
+      PeriodicalUpdater : function (container, url, options)
+      {
+         this.options    = merge ({}, options);
+         this.frequency  = this.options.frequency || 2;
+         this.decay      = 1;
+         this.container  = container;
+         this.url        = url;
+         this.onComplete = this.options.onComplete;
+         this.start ();
+      }
+   };
+
+   ajax.Responders.register ({
+      onCreate   : function () { ajax.activeRequestCount++; },
+      onComplete : function () { ajax.activeRequestCount--; }
+   });
+
+   ajax.Request.Events = states;
+
+   ajax.Request.prototype = {
+      constructor : ajax.Request,
+
+      prepare : function (options)
+      {
+         this.options = merge
+            ({method:       'post',
+              asynchronous: true,
+              contentType:  'application/x-www-form-urlencoded',
+              encoding:     'UTF-8',
+              parameters:   '',
+              evalJSON:     true,
+              evalJS:       true}, options);
+         this.done    = false;
+         this.loading = false;
+      },
+
+      request : function (url)
+      {
+         var request   = this;
+         var options   = this.options;
+         var transport = new XMLHttpRequest();
+         var pars      = to_query (options.parameters);
+
+         this.url       = url;
+         this.method    = options.method.toLowerCase();
+         this.transport = transport;
+
+         if (this.method != 'get' && this.method != 'post') {
+            pars += (pars ? '&' : '') + '_method=' + this.method;
+            this.method = 'post';
+         }
+
+         if (this.method == 'get' && pars) {
+            this.url += (url.indexOf('?') == -1 ? '?' : '&') + pars;
+         }
+
+         try {
+            var response = this.response ();
+
+            if (options.onCreate) options.onCreate (response);
+            ajax.Responders.dispatch ('onCreate', this, response);
+
+            transport.open(this.method.toUpperCase(), this.url,
+                           options.asynchronous);
+
+            transport.onreadystatechange = function () {
+               if (transport.readyState > 1) {
+                  request.respond (transport.readyState);
+               }
+            };
+
+            this.headers ();
+
+            if (options.asynchronous) {
+               setTimeout(function () { request.respond (1); }, 10);
+            }
+
+            this.body = this.method == 'post'
+                           ? options.postBody || pars : null;
+            transport.send(this.body);
+         } catch (e) {
+            this.exception (e);
+         }
+      },
+
+      headers : function ()
+      {
+         var options = this.options;
+         var values  = {
+            'X-Requested-With': 'XMLHttpRequest',
+            'Accept':           'text/javascript, text/html, '
+                                + 'application/xml, text/xml, */*'};
+         var extras  = options.requestHeaders || {};
+
+         if (this.method == 'post') {
+            values['Content-Type'] = options.contentType
+               + (options.encoding ? '; charset=' + options.encoding : '');
+         }
+
+         if (Array.isArray(extras)) {
+            for (var k = 0; k + 1 < extras.length; k += 2) {
+               set (extras[k], extras[k + 1]);
+            }
+         } else {
+            for (var extra in extras) set (extra, extras[extra]);
+         }
+
+         @@--  A header set twice would be sent with both values
+
+         function set (name, value)
+         {
+            for (var known in values) {
+               if (known.toLowerCase() == name.toLowerCase()) {
+                  delete values[known];
+               }
+            }
+            values[name] = value;
+         }
+
+         for (var name in values) {
+            this.transport.setRequestHeader(name, values[name]);
+         }
+      },
+
+      @@--  The object given to the callbacks
+
+      response : function ()
+      {
+         var request   = this;
+         var transport = this.transport;
+         var state     = transport.readyState;
+         var result    = {
+            request:      this,
+            transport:    transport,
+            readyState:   state,
+            status:       0,
+            statusText:   '',
+            headerJSON:   null,
+            getHeader:    function (name) { return request.getHeader (name); },
+            getStatus:    function () { return request.getStatus (); },
+            getAllHeaders: function () {
+               return transport.getAllResponseHeaders();
+            },
+            getResponseHeader: function (name) {
+               return transport.getResponseHeader(name);
+            },
+            getAllResponseHeaders: function () {
+               return transport.getAllResponseHeaders();
+            }};
+
+         if (state > 2) {
+            result.status       = this.getStatus ();
+            result.statusText   = transport.statusText;
+            result.responseText = transport.responseText;
+            result.headerJSON   = this.json (this.getHeader ('X-JSON'));
+         }
+
+         if (state == 4) {
+            var type = this.getHeader ('Content-Type') || '';
+            var eval_json = this.options.evalJSON;
+
+            result.responseXML  = transport.responseXML;
+            result.responseJSON =
+               eval_json == 'force'
+                 || (eval_json && type.indexOf('application/json') != -1)
+               ? this.json (result.responseText) : null;
+         }
+
+         return result;
+      },
+
+      json : function (text)
+      {
+         if (!text || text.trim() == '') return null;
+
+         try {
+            return JSON.parse(text);
+         } catch (e) {
+            this.exception (e);
+            return null;
+         }
+      },
+
+      respond : function (state)
+      {
+         if (this.done || (state == 1 && this.loading)) return;
+
+         @@--  A quick answer can be there before the state Loading is reported
+
+         if (state > 1 && !this.loading && this.options.asynchronous) {
+            this.respond (1);
+         }
+         this.loading = true;
+
+         var response = this.response ();
+         var options  = this.options;
+
+         if (state == 4) {
+            this.done = true;
+
+            this.protect (function () {
+               var callback = options['on' + response.status]
+                  || options['on' + (this.success () ? 'Success'
+                                                     : 'Failure')];
+               if (callback) callback (response, response.headerJSON);
+            });
+
+            this.protect (function () { this.javascript (response); });
+         }
+
+         this.protect (function () {
+            var callback = options['on' + states[state]];
+            if (callback) callback (response, response.headerJSON);
+         });
+
+         ajax.Responders.dispatch
+            ('on' + states[state], this, response, response.headerJSON);
+      },
+
+      @@--  An answer being some JavaScript code is executed, only if it is
+      @@--  coming from the same server.
+
+      javascript : function (response)
+      {
+         var type    = this.getHeader ('Content-Type') || '';
+         var eval_js = this.options.evalJS;
+         var same    = new URL(this.url, document.baseURI).origin
+                          == window.location.origin;
+
+         if (eval_js == 'force'
+             || (eval_js && same
+                 && /^\s*(text|application)\/(x-)?(java|ecma)script\s*(;|$)/i
+                    .test(type)))
+         {
+            run (response.responseText);
+         }
+      },
+
+      protect : function (action)
+      {
+         try {
+            action.call(this);
+         } catch (e) {
+            this.exception (e);
+         }
+      },
+
+      exception : function (e)
+      {
+         if (this.options.onException) {
+            this.options.onException (this, e);
+         } else {
+            report (e);
+         }
+         ajax.Responders.dispatch ('onException', this, e);
+      },
+
+      getStatus : function ()
+      {
+         return this.transport.status || 0;
+      },
+
+      @@--  Status 0 is a request which has failed: the server is unreachable
+
+      success : function ()
+      {
+         var status = this.getStatus ();
+         return (status >= 200 && status < 300) || status == 304;
+      },
+
+      getHeader : function (name)
+      {
+         return this.transport.readyState < 2
+            ? null : this.transport.getResponseHeader(name);
+      }
+   };
+
+   ajax.Updater.prototype = Object.assign
+      (Object.create(ajax.Request.prototype), {
+         constructor : ajax.Updater,
+
+         updateContent : function (text)
+         {
+            var target    = get (this.container[this.success () ? 'success'
+                                                               : 'failure']);
+            var insertion = this.options.insertion;
+
+            if (!target) return;
+
+            if (!this.options.evalScripts) text = without_scripts (text);
+
+            if (typeof insertion == 'function') {
+               insertion (target, text);
+            } else if (insertion) {
+               var content = {};
+               content[insertion] = text;
+               element.insert (target, content);
+            } else {
+               element.update (target, text);
+            }
+         }
+      });
+
+   ajax.PeriodicalUpdater.prototype = {
+      constructor : ajax.PeriodicalUpdater,
+
+      start : function ()
+      {
+         var periodical = this;
+
+         this.stopped = false;
+         this.updater = new ajax.Updater
+            (this.container, this.url, merge (this.options, {
+               onComplete: function (response) {
+                  periodical.completed (response);
+               }}));
+      },
+
+      completed : function (response)
+      {
+         var periodical = this;
+
+         if (this.stopped) return;
+
+         if (this.options.decay) {
+            this.decay = response.responseText == this.last_text
+               ? this.decay * this.options.decay : 1;
+            this.last_text = response.responseText;
+         }
+
+         this.timer = setTimeout
+            (function () { periodical.start (); },
+             this.decay * this.frequency * 1000);
+      },
+
+      stop : function ()
+      {
+         this.stopped = true;
+         clearTimeout(this.timer);
+         if (this.onComplete) this.onComplete.apply (this, arguments);
+      }
+   };
+
+   @@-------------------------------------------------------------- SORTABLE
+
+   @@-- The listener calling onUpdate for each list
+
+   var updates = new WeakMap();
+   var last_id = 0;
+
+   function list_id (elm)
+   {
+      elm = get (elm);
+
+      if (elm && !elm.id) elm.id = 'aws_list_' + ++last_id;
+      return elm ? elm.id : '';
+   }
+
+   var sortable = {
+      create : function (elm, options)
+      {
+         elm     = get (elm);
+         options = options || {};
+
+         var ids = [list_id (elm)];
+
+         [].concat(options.containment || []).forEach(function (other) {
+            var id = list_id (other);
+            if (!ids.includes(id)) ids.push(id);
+         });
+
+         sortable.destroy (elm);
+
+         if (typeof options.onUpdate == 'function') {
+            updates.set(elm, function (e) {
+               if (e.target == elm) options.onUpdate (elm);
+            });
+            elm.addEventListener('sort', updates.get(elm));
+         }
+
+         AWS.Sortable.create (ids);
+      },
+
+      destroy : function (elm)
+      {
+         elm = get (elm);
+
+         if (elm == null) return;
+
+         if (updates.has(elm)) {
+            elm.removeEventListener('sort', updates.get(elm));
+            updates.delete(elm);
+         }
+         AWS.Sortable.destroy (list_id (elm));
+      },
+
+      serialize : function (elm, options)
+      {
+         var name = encodeURIComponent((options && options.name)
+                                       || get (elm).id);
+
+         @@--  The value of an item is the part of the id after the first _
+
+         return Array.from(get (elm).children).map(function (item) {
+            var value = item.id.match(/^[^_]*_(.*)$/);
+            return name + '[]=' + encodeURIComponent(value ? value[1] : '');
+         }).join('&');
+      }
+   };
+
+   @@--------------------------------------------------------------- GLOBALS
+
+   function insertion (position)
+   {
+      return function (elm, content) {
+         var insertions = {};
+         insertions[position] = content;
+         return element.insert (elm, insertions);
+      };
+   }
+
+   global ('$', function (elm) {
+      return arguments.length > 1 ? list (Array.from(arguments).map(get))
+                                  : get (elm);
+   });
+
+   global ('$$', function () { return find (Array.from(arguments)); });
+   global ('$F', field.getValue);
+
+   var field_functions = merge (field, {
+      focus  : function (elm) { elm = get (elm); elm.focus(); return elm; },
+      select : function (elm) { elm = get (elm); elm.select(); return elm; }
+   });
+
+   global ('Ajax', ajax);
+   global ('Field', field_functions);
+   global ('Form', merge (form, {Element: field_functions}));
+   global ('Insertion', {Before: insertion ('before'),
+                         Top:    insertion ('top'),
+                         Bottom: insertion ('bottom'),
+                         After:  insertion ('after')});
+   global ('Sortable', sortable);
+
+   complete (document, {getElementsBySelector:
+                           function (selector) { return find ([selector]); }});
+
+   @@--  The functions are also methods, a native method is never replaced
+
+   complete (Element, element);
+   methods (HTMLElement.prototype, element);
+
+   var observers = {observe: observe, stopObserving: stop_observing};
+
+   complete (Event, merge (merge (observers, event_methods), keys));
+   methods (Event.prototype, event_methods);
+   methods (document, merge (observers, {fire: fire}));
+
+   methods (HTMLFormElement.prototype, form);
+
+   [HTMLInputElement, HTMLSelectElement, HTMLTextAreaElement,
+    HTMLButtonElement].forEach(function (kind) {
+      methods (kind.prototype, field);
+   });
+
+   if (document.readyState == 'loading') {
+      document.addEventListener('DOMContentLoaded', function () {
+         fire (document, 'dom:loaded');
+      });
+   }
+})();

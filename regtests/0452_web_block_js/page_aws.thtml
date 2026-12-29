@@ -1,0 +1,11 @@
+@@INCLUDE@@ we_js/ajax_api.tjs
+<html>
+  <head>
+    <title>aws.tjs</title>
+    @@INCLUDE@@ we_js/aws.tjs
+  </head>
+  <body>
+    @@INCLUDE@@ widgets.thtml
+    <script src="/checks.js" type="text/javascript"></script>
+  </body>
+</html>

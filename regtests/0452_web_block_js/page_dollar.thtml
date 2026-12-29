@@ -1,0 +1,14 @@
+<html>
+  <head>
+    <title>own $</title>
+    <script type="text/javascript">
+      function own() {}
+      var $ = own;
+    </script>
+    @@INCLUDE@@ we_js/aws.tjs
+  </head>
+  <body>
+    <input id="own" type="text" value="v">
+    <script src="/checks.js" type="text/javascript"></script>
+  </body>
+</html>

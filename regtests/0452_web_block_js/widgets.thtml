@@ -1,0 +1,116 @@
+<div id="counter">0</div>
+<a id="next" href="/">Next</a>
+<a id="previous" href="/">Previous</a>
+@_JS_ACTION(onclick, next)_@
+@_JS_ACTION(onclick, previous)_@
+
+<a id="l_rel" href="/page?a=1#frag">x</a>
+<a id="l_same" href="http://@_HOST_@/page">x</a>
+<a id="l_after" href="/page?CTX_WB=old&b=2">x</a>
+<a id="l_http" href="http://example.com/">x</a>
+<a id="l_https" href="https://example.com/">x</a>
+<a id="l_mail" href="mailto:a@example.com">x</a>
+<a id="l_tel" href="tel:123">x</a>
+<a id="l_js" href="javascript:void(0)">x</a>
+<a id="l_frag" href="#frag">x</a>
+<form id="f_in" action="/page"></form>
+<form id="f_out" action="https://example.com/"></form>
+
+<div id="d1">d1</div>
+<div id="d2">d2</div>
+<input id="i1" type="text" value="i1">
+<textarea id="t1">t1</textarea>
+<select id="s1"></select>
+<input id="r1" type="radio" name="r"><input id="r2" type="radio" name="r">
+<input id="c1" type="checkbox"><input id="c2" type="checkbox" checked>
+
+<form id="form" action="/none">
+  <input type="hidden" name="h" value="a&amp;b">
+  <input id="ftext" type="text" name="text" value="50% &eacute;">
+  <input type="text" name="off" value="off" disabled>
+  <input type="checkbox" name="cy" value="y" checked>
+  <input type="checkbox" name="cn" value="n">
+  <input type="radio" name="size" value="S">
+  <input type="radio" name="size" value="L" checked>
+  <select name="color"><option value="red">Red</option>
+    <option value="blue" selected>Blue</option></select>
+  <textarea name="area">some text</textarea>
+  <input type="submit" name="go" value="Go">
+</form>
+
+<ul id="list1">
+  <li id="list1_red">Red</li>
+  <li id="list1_green">Green</li>
+</ul>
+<ul id="list2"><li id="list2_blue">Blue</li></ul>
+@@INCLUDE@@ we_js/aws_sortable.tjs list1 list2
+
+<div id="out"></div>
+<input id="hout" type="text">
+<input id="field" type="text" value="value">
+
+<input id="echo_field" type="button">
+@_JS_ACTION(onclick, echo_field, p=1, field)_@
+<input id="echo_form" type="button">
+@_JS_ACTION(onclick, echo_form, , form)_@
+<input id="echo_list" type="button">
+@_JS_ACTION(onclick, echo_list, , list1)_@
+<input id="echo_idx7" type="button">
+@_JS_ACTION(onclick, echo_idx, 18=>7)_@
+<input id="echo_url" type="button">
+@_JS_ACTION(onclick, echo_url, p=2, 19=>/echo_const)_@
+<input id="echo_done" type="button">
+@_JS_ACTION(onclick, echo_done, 20=>on_complete)_@
+<input id="xml_action" type="button">
+@@INCLUDE@@ we_js/aws_action_xml.tjs (onclick, xml_action, p=3, field)
+
+<input id="html_field" type="button">
+@@INCLUDE@@ we_js/aws_action_replace.tjs (onclick, html_field, hout, 5=>field)
+<input id="html_div" type="button">
+@@INCLUDE@@ we_js/aws_action_replace.tjs (onclick, html_div, d1, 20=>on_complete)
+<input id="clear_field" type="button">
+@@INCLUDE@@ we_js/aws_action_clear.tjs (onclick, clear_field, d2)
+
+<input id="bound" type="button">
+@_BIND_JS(onclick, bound, on_bound)_@
+<input id="fail" type="button">
+@_JS_ACTION(onclick, fail)_@
+
+<script type="text/javascript">
+var completed = 0;
+var bound = 0;
+function on_complete() { completed++; }
+function on_bound() { bound++; }
+</script>
+
+<div id="aout"></div>
+<div id="count"></div>
+<a id="acount" href="/" data-aws-on="click" data-aws-target="count">x</a>
+<a id="anext" href="/" data-aws-on="click" data-aws-url="/onclick$next">x</a>
+<button id="apost1" data-aws-on="click" data-aws-method="post"
+        data-aws-url="/onclick$acount" data-aws-target="count">x</button>
+<button id="apost2" data-aws-on="click" data-aws-method="post"
+        data-aws-url="/onclick$acount" data-aws-target="count">x</button>
+<div id="removed"><button id="apost3" data-aws-on="click"
+        data-aws-method="post" data-aws-url="/onclick$html_removed"
+        data-aws-target="removed">x</button></div>
+<button id="echo_attr" data-aws-on="click" data-aws-params="p=1"
+        data-aws-fields="field multi, c1 none"><i id="inner">x</i></button>
+<select id="multi" multiple><option selected>1</option><option>2</option>
+  <option selected>3</option></select>
+<form id="echo_aform" data-aws-on="submit" data-aws-method="post">
+  <input type="text" name="t" value="a&amp;b">
+  <button type="submit" name="go" value="1">1</button>
+  <button id="go2" type="submit" name="go" value="2">2</button>
+</form>
+<select id="echo_sel" data-aws-on="change"><option>A</option>
+  <option>B</option></select>
+<input id="html_search" type="text" data-aws-on="input" data-aws-delay="100"
+       data-aws-target="aout">
+<input id="html_focus" type="text" data-aws-on="focus" data-aws-target="aout"
+       data-aws-url="/echo_html">
+<a id="html_slow" href="/" data-aws-on="click" data-aws-target="aout"
+   data-aws-url="/slow">x</a>
+<a id="afail" href="/" data-aws-on="click" data-aws-target="aout"
+   data-aws-url="/onclick$fail">x</a>
+<div id="late"></div>
