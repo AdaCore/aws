@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2007-2024, AdaCore                     --
+--                     Copyright (C) 2007-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -121,6 +121,15 @@ package body AWS.Services.Web_Block.Registry is
 
    Pattern_URL_Vector : Pattern_URL_Container.Vector;
 
+   function Context_Id (Request : Status.Data) return String;
+   --  Returns the context id sent with the request, or an empty string if
+   --  there is none.
+
+   function Is_Type
+     (Content_Type : Unbounded_String; Media_Type : String) return Boolean;
+   --  Returns True if Content_Type is Media_Type, whatever the parameters
+   --  (charset for example).
+
    -----------
    -- Build --
    -----------
@@ -197,15 +206,23 @@ package body AWS.Services.Web_Block.Registry is
       end if;
    end Content_Type;
 
+   ----------------
+   -- Context_Id --
+   ----------------
+
+   function Context_Id (Request : Status.Data) return String is
+   begin
+      return Parameters.Get (Status.Parameters (Request), Context_Var);
+   end Context_Id;
+
    -----------------
    -- Get_Context --
-   ------------------
+   -----------------
 
    function Get_Context
      (Request : Status.Data) return Web_Block.Context.Object
    is
-      Ctx : constant String :=
-              Parameters.Get (Status.Parameters (Request), Context_Var);
+      Ctx : constant String := Context_Id (Request);
    begin
       if Ctx = "" then
          return Context.Empty;
@@ -213,6 +230,24 @@ package body AWS.Services.Web_Block.Registry is
          return Context.Get (Context.Value (Ctx));
       end if;
    end Get_Context;
+
+   -------------
+   -- Is_Type --
+   -------------
+
+   function Is_Type
+     (Content_Type : Unbounded_String; Media_Type : String) return Boolean
+   is
+      Last : constant Natural := Index (Content_Type, ";");
+   begin
+      if Last = 0 then
+         return Content_Type = Media_Type;
+      else
+         return Trim
+           (Unbounded_Slice (Content_Type, 1, Last - 1), Strings.Both)
+           = Media_Type;
+      end if;
+   end Is_Type;
 
    -----------
    -- Parse --
@@ -246,9 +281,7 @@ package body AWS.Services.Web_Block.Registry is
 
       Tag_Context_Var : constant String :=
                           Templates.Tag_From_Name (Context_Var);
-      Ctx             : constant String :=
-                          Parameters.Get
-                            (Status.Parameters (Request), Context_Var);
+      Ctx             : constant String := Context_Id (Request);
       LT              : aliased Lazy_Handler :=
                           Lazy_Handler'(Templates.Dynamic.Lazy_Tag
                                         with Request      => Request,
@@ -303,10 +336,14 @@ package body AWS.Services.Web_Block.Registry is
                               Params : Callback_Parameters (1 .. Count);
                            begin
                               for J in 1 .. Count loop
-                                 Params (J) :=
-                                    To_Unbounded_String
-                                      (Key (Matched (J).First
-                                            .. Matched (J).Last));
+                                 --  An optional group may not match
+
+                                 if Matched (J) /= No_Match then
+                                    Params (J) :=
+                                      To_Unbounded_String
+                                        (Key (Matched (J).First
+                                              .. Matched (J).Last));
+                                 end if;
                               end loop;
 
                               return Params;
@@ -346,8 +383,19 @@ package body AWS.Services.Web_Block.Registry is
 
             --  Get translation set for this tag
 
-            if Ctx = "" and then Element.Context_Required then
-               --  No context but it is required
+            if Element.Context_Required
+              and then
+                (Ctx = ""
+                 or else
+                   (Context_Error /= ""
+                    and then Context = Web_Block.Context.Empty
+                    and then not Web_Block.Context.Exist
+                                   (Web_Block.Context.Value (Ctx))))
+            then
+               --  No context, or an unknown one (expired for example), but it
+               --  is required. Without a page to report the error an unknown
+               --  context is handled as an empty one.
+
                return Parse (Context_Error, Request, Translations);
 
             else
@@ -395,7 +443,7 @@ package body AWS.Services.Web_Block.Registry is
 
                C_Index := Index (Content, Tag_Context_Var);
 
-               if Element.Content_Type = MIME.Text_HTML
+               if Is_Type (Element.Content_Type, MIME.Text_HTML)
                  and then C_Index = 0
                then
                   --  A web page, we insert the context just after the
@@ -423,7 +471,7 @@ package body AWS.Services.Web_Block.Registry is
                      end if;
                   end if;
 
-               elsif Element.Content_Type = MIME.Text_XML
+               elsif Is_Type (Element.Content_Type, MIME.Text_XML)
                  and then C_Index = 0
                then
                   --  Inject context into the XML response, format:

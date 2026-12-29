@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2007-2014, AdaCore                     --
+--                     Copyright (C) 2007-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -83,7 +83,8 @@ package AWS.Services.Web_Block.Registry is
    --  template file. Data_CB is the callback used to retrieve the translation
    --  table to render the page. If Context_Required is True a proper context
    --  must be present when rendering the page otherwise Context_Error callback
-   --  (see Build below) is called.
+   --  (see Build below) is called. A context which does not exist, because it
+   --  has expired for example, is not a proper context.
 
    procedure Register
      (Key              : String;
@@ -111,6 +112,7 @@ package AWS.Services.Web_Block.Registry is
    --      Regexp = '([0-9]+)/section-([a-z]+)/.*'
    --  The url '/page/42/section-b/part2' will be matched and Data_CB will
    --  be called with Parameters = <42, "b">
+   --  The parameter of an optional group which is not matched is empty.
 
    procedure Register_Pattern_URL
      (Prefix           : String;
