@@ -1671,6 +1671,16 @@ package body AWS.Net.SSL is
                --  First part of bidirectional shutdown done
 
                if How = Shut_Write then
+                  --  Send the close_notify alert before closing the sending
+                  --  side of the socket.
+
+                  begin
+                     Socket_Write (Socket);
+                  exception
+                     when Socket_Error =>
+                        null;
+                  end;
+
                   exit;
                end if;
 

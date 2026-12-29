@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                            Secure Sockets Layer                          --
 --                                                                          --
---                      Copyright (C) 2005-2024, AdaCore                    --
+--                      Copyright (C) 2005-2026, AdaCore                    --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -1557,6 +1557,8 @@ package SSL.Thin is
 
    type BIO_Access is record
       Handshaken : Boolean_Access;
+      Bye_Sent   : Boolean_Access;
+      --  Set when the sending side has been closed
    end record;
    --  Need to be renamed into something like Internal_Type together with
    --  OpenSSL implementation after merge into trunk.

@@ -32,6 +32,7 @@
 
 with Ada.Characters.Handling;
 with Ada.Containers.Doubly_Linked_Lists;
+with Ada.Real_Time;
 with Ada.Streams;
 with Ada.Strings.Unbounded;
 
@@ -41,6 +42,7 @@ with AWS.Log;
 with AWS.Messages;
 with AWS.MIME;
 with AWS.Net.Buffered;
+with AWS.Net.Std;
 with AWS.Parameters;
 with AWS.Resources.Streams.Memory;
 with AWS.Response.Set;
@@ -157,6 +159,19 @@ is
 
    function Has_Pending_Data return Boolean;
    --  Returns True if a DATA frame is waiting to be sent in Answers
+
+   procedure Linger;
+   --  To be called when the connection is about to be closed by the server and
+   --  after the last frame has been sent. Closes the sending side and discards
+   --  what the client is still sending until it closes the connection, for a
+   --  limited time.
+   --
+   --  The client can send frames until it has received the last answer and
+   --  the GOAWAY frame, for example the WINDOW_UPDATE frames for the DATA
+   --  received (RFC 7540 6.9). If the socket is closed at this point the
+   --  connection is reset and the client can lose the end of the answer or the
+   --  GOAWAY frame, which must be received for the connection to be terminated
+   --  gracefully (RFC 7540 9.1).
 
    procedure Process_Error (E : Exception_Occurrence);
    --  Call LA.Server.Exception_Handler and Log_Commit in last exception
@@ -946,6 +961,48 @@ is
 
       return False;
    end Has_Pending_Data;
+
+   ------------
+   -- Linger --
+   ------------
+
+   procedure Linger is
+      use Ada.Real_Time;
+
+      Max_Time : constant Time_Span := Seconds (2);
+      --  The maximum time the line is kept for a client not closing the
+      --  connection.
+
+      Deadline : constant Time := Clock + Max_Time;
+      Buffer   : Stream_Element_Array (1 .. 4_096);
+      Last     : Stream_Element_Offset;
+      Left     : Duration;
+   begin
+      --  On a secure connection this also sends the TLS close_notify alert
+      --  (RFC 8446 6.1).
+
+      Sock.Shutdown (Net.Shut_Write);
+
+      loop
+         Left := To_Duration (Deadline - Clock);
+
+         exit when Left <= 0.0
+           or else not Sock.Poll
+                         ([Net.Input => True, Net.Output => False], Left)
+                           (Net.Input);
+
+         --  The data are discarded, so they are read from the plain socket
+         --  even on a secure connection: there is no need to decrypt them and
+         --  an incomplete TLS record cannot block the line. Socket_Error is
+         --  raised when the connection is closed by the client.
+
+         Net.Std.Receive (Net.Std.Socket_Type (Sock.all), Buffer, Last);
+      end loop;
+
+   exception
+      when Net.Socket_Error =>
+         null;
+   end Linger;
 
    -------------------
    -- Process_Error --
@@ -1747,6 +1804,13 @@ begin
          end;
 
       end loop For_Every_Frame;
+
+      --  If not closed by the server the socket has been given back to the
+      --  acceptor.
+
+      if Will_Close then
+         Linger;
+      end if;
    end;
 
 exception
@@ -1785,6 +1849,8 @@ exception
 
       Process_Error (E);
 
+      Linger;
+
    when E : Net.Buffered.Data_Overflow
       | Parameters.Too_Long_Parameter
       | Parameters.Too_Many_Parameters
@@ -1810,6 +1876,8 @@ exception
 
       Process_Error (E);
 
+      Linger;
+
    when E : others =>
       Will_Close := True;
 
@@ -1827,4 +1895,6 @@ exception
          Error     => AWS.HTTP2.C_Internal_Error,
          Code      => Messages.S500,
          Message   => Response.Message_Body (Error_Answer)).Send (Sock.all);
+
+      Linger;
 end Protocol_Handler_V2;

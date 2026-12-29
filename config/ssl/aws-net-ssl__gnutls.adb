@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2006-2024, AdaCore                     --
+--                     Copyright (C) 2006-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -953,6 +953,7 @@ package body AWS.Net.SSL is
       end if;
 
       Unchecked_Free (Socket.IO.Handshaken);
+      Unchecked_Free (Socket.IO.Bye_Sent);
       Net.Std.Free (NSST (Socket));
    end Free;
 
@@ -2142,6 +2143,7 @@ package body AWS.Net.SSL is
       pragma Warnings (On, "*condition is always *");
 
       Socket.IO.Handshaken := new Boolean'(False);
+      Socket.IO.Bye_Sent   := new Boolean'(False);
 
       --  Record the SSL config to use in Verify_Callback for server and for
       --  Retrieve_Certificate for client.
@@ -2251,8 +2253,12 @@ package body AWS.Net.SSL is
                 Shut_Read       => TSSL.GNUTLS_SHUT_RDWR, -- Absent, use RDWR
                 Shut_Write      => TSSL.GNUTLS_SHUT_WR];
    begin
-      if Socket.IO.Handshaken /= null and then Socket.IO.Handshaken.all then
-         --  Must be done only after successful handshake
+      if Socket.IO.Handshaken /= null
+        and then Socket.IO.Handshaken.all
+        and then not Socket.IO.Bye_Sent.all
+      then
+         --  Must be done only after successful handshake, and only once as
+         --  nothing can be sent after the close_notify alert.
 
          loop
             Code := TSSL.gnutls_bye (Socket.SSL, To_C (How));
@@ -2270,6 +2276,15 @@ package body AWS.Net.SSL is
                   exit;
             end;
          end loop;
+
+         Socket.IO.Bye_Sent.all := True;
+      end if;
+
+      if How = Shut_Write then
+         --  The socket can still be used for reading, keep the session data
+
+         Net.Std.Shutdown (NSST (Socket), How);
+         return;
       end if;
 
       if Socket.SSL /= null then
