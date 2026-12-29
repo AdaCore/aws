@@ -1,0 +1,6 @@
+@@TABLE@@
+<li>@_NAME_@</li>
+@@END_TABLE@@
+@@IF@@ @_COUNT_@ = 0
+<li class="error">Nothing found</li>
+@@END_IF@@

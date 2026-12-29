@@ -294,6 +294,11 @@ Here are a short description of them:
   As above but using also the `templates2ada` tool which create a
   tight coupling between the web templates and the `Ada` code.
 
+*web_block_data*
+  A set of web blocks showing the declarative actions: live search, forms,
+  drag and drop, server push... No `JavaScript` framework is used.
+  see :ref:`Declarative_actions`.
+
 *web_elements*
   A driver to browse the Web Elements library and see some examples.
 

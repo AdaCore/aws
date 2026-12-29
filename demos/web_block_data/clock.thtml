@@ -1,0 +1,6 @@
+<section>
+<h2>Server push</h2>
+<p class="help">The server sends the same XML actions on a WebSocket.</p>
+<p><strong id="clock">...</strong></p>
+@@INCLUDE@@ source.thtml
+</section>

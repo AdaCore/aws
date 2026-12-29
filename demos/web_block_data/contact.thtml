@@ -1,0 +1,12 @@
+<section>
+<h2>Form</h2>
+<p class="help">Sent with POST and checked by the server.</p>
+<form id="contact" novalidate data-aws-on="submit" data-aws-method="post"
+      data-aws-target="contact_result">
+   <label>Name <input type="text" name="name"></label>
+   <label>E-mail <input type="email" name="email"></label>
+   <button type="submit">Send</button>
+</form>
+<div id="contact_result"></div>
+@@INCLUDE@@ source.thtml
+</section>

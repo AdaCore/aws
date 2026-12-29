@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<response>
+   <insert_after id="counter_@_LAST_@"><![CDATA[
+@@INCLUDE@@ counters.thtml
+]]></insert_after>
+</response>

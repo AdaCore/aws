@@ -1,0 +1,7 @@
+@@TABLE@@
+<li>@_WEB_ESCAPE:TASK_@
+   <button id="task_delete_@_TABLE_LINE_@" title="Delete"
+           data-aws-on="click" data-aws-url="/task_delete"
+           data-aws-method="post"
+           data-aws-params="line=@_TABLE_LINE_@">&times;</button></li>
+@@END_TABLE@@

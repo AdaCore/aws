@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<response>
+@@IF@@ @_ACTION_@ = "disable"
+   <disabled id="widget" value="true"/>
+@@ELSIF@@ @_ACTION_@ = "enable"
+   <disabled id="widget" value="false"/>
+   <read_only id="widget" value="false"/>
+@@ELSIF@@ @_ACTION_@ = "lock"
+   <read_only id="widget" value="true"/>
+@@ELSIF@@ @_ACTION_@ = "style"
+   <apply_style id="widget">
+      <attribute id="backgroundColor" value="gold"/>
+      <attribute id="color" value="black"/>
+   </apply_style>
+@@ELSIF@@ @_ACTION_@ = "check"
+   <check action="select" id="widget_check"/>
+@@ELSIF@@ @_ACTION_@ = "clear"
+   <clear id="widget"/>
+   <check action="clear" id="widget_check"/>
+@@ELSIF@@ @_ACTION_@ = "reset"
+   <reset id="widget_form"/>
+@@END_IF@@
+</response>

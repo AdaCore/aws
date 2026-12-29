@@ -1,0 +1,9 @@
+<section>
+<h2>Live search</h2>
+<p class="help">A single request is sent when you stop typing.</p>
+<p><input id="search" type="search" placeholder="AWS package" autocomplete="off"
+          data-aws-on="input" data-aws-delay="250"
+          data-aws-target="search_result"></p>
+<ul id="search_result"></ul>
+@@INCLUDE@@ source.thtml
+</section>
