@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2007-2024, AdaCore                     --
+--                     Copyright (C) 2007-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -53,7 +53,8 @@ package body AWS.Services.Web_Block.Context is
    protected Database is
 
       procedure Clean;
-      --  Removes expired contexts
+      --  Removes expired contexts. As the whole database is checked, this is
+      --  done only once in a while.
 
       function Contains (CID : Id) return Boolean;
       --  Returns True if context CID is in the database
@@ -66,7 +67,8 @@ package body AWS.Services.Web_Block.Context is
       --  Add or update context into the database
 
    private
-      DB : Contexts.Map;
+      DB         : Contexts.Map;
+      Next_Clean : Calendar.Time := Calendar.Clock;
    end Database;
 
    --------------
@@ -85,8 +87,16 @@ package body AWS.Services.Web_Block.Context is
          Elapsed  : constant Duration := Config.Context_Lifetime;
          CIDS     : array (1 .. Max_Id_Deleted) of Id;
          Last     : Natural := 0;
-         Position : Contexts.Cursor := DB.First;
+         Position : Contexts.Cursor;
       begin
+         --  Also handle a clock which has been moved backward
+
+         if Now < Next_Clean and then Next_Clean - Now <= Elapsed / 10 then
+            return;
+         end if;
+
+         Position := DB.First;
+
          --  First check for obsolete context
 
          while Contexts.Has_Element (Position) and then Last < CIDS'Last loop
@@ -101,6 +111,10 @@ package body AWS.Services.Web_Block.Context is
          for K in CIDS'First .. Last loop
             DB.Delete (CIDS (K));
          end loop;
+
+         --  If there may be more obsolete contexts, continue next time
+
+         Next_Clean := (if Last = CIDS'Last then Now else Now + Elapsed / 10);
       end Clean;
 
       --------------
