@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2024, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -750,12 +750,14 @@ package body AWS.Net.Std is
    overriding procedure Shutdown
      (Socket : Socket_Type; How : Shutmode_Type := Shut_Read_Write)
    is
+      use type Sockets.Socket_Type;
+
       To_GNAT : constant array (Shutmode_Type) of Sockets.Shutmode_Type :=
                   (Shut_Read_Write => Sockets.Shut_Read_Write,
                    Shut_Read       => Sockets.Shut_Read,
                    Shut_Write      => Sockets.Shut_Write);
    begin
-      if Socket.S /= null then
+      if Socket.S /= null and then Socket.S.FD /= Sockets.No_Socket then
          if Net.Log.Is_Event_Active then
             Net.Log.Event (Net.Log.Shutdown, Socket);
          end if;

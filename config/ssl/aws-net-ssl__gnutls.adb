@@ -727,7 +727,15 @@ package body AWS.Net.SSL is
    begin
       Net.Std.Connect (NSST (Socket), Host, Port, Wait, Family);
 
-      Session_Client (Socket, Host);
+      begin
+         Session_Client (Socket, Host);
+      exception
+         when others =>
+            --  Do not keep the plain connection open
+
+            Net.Std.Shutdown (NSST (Socket));
+            raise;
+      end;
 
       if Wait then
          Do_Handshake (Socket);
@@ -848,6 +856,8 @@ package body AWS.Net.SSL is
    ---------------------------
 
    procedure Do_Handshake_Internal (Socket : Socket_Type) is
+      use type TSSL.gnutls_session_t;
+
       Sock : Socket_Type := Socket;
       Code : C.int;
    begin
@@ -883,6 +893,19 @@ package body AWS.Net.SSL is
       end loop;
 
       Sock.IO.Handshaken.all := True;
+
+   exception
+      when others =>
+         --  The certificate has been refused, or the handshake has failed or
+         --  timed out, do not keep the plain connection open. The descriptor
+         --  can be reused by another socket, so the session must forget it.
+
+         if Sock.SSL /= null then
+            TSSL.gnutls_transport_set_ptr (Sock.SSL, No_Socket);
+         end if;
+
+         Net.Std.Shutdown (NSST (Sock));
+         raise;
    end Do_Handshake_Internal;
 
    -----------
@@ -1345,10 +1368,6 @@ package body AWS.Net.SSL is
 
       TSSL.gnutls_certificate_set_verify_function
         (cred => Config.CC, func => Verify_Callback'Access);
-
-      TSSL.gnutls_certificate_set_verify_flags
-        (res => Config.CC,
-         flags => TSSL.DO_NOT_ALLOW_WILDCARDS);
 
       if CRL_Filename /= "" then
          Config.CRL_File := C.Strings.New_String (CRL_Filename);

@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                            Secure Sockets Layer                          --
 --                                                                          --
---                     Copyright (C) 2000-2025, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -257,6 +257,14 @@ package SSL.Thin is
 
    SSL_CTRL_GET_EXTRA_CHAIN_CERTS    : constant := 82;
    SSL_CTRL_CLEAR_EXTRA_CHAIN_CERTS  : constant := 83;
+
+   SSL_CTRL_SET_MIN_PROTO_VERSION : constant := 123;
+   SSL_CTRL_SET_MAX_PROTO_VERSION : constant := 124;
+   --  The version is one of the values below
+
+   TLS1_VERSION   : constant := 16#0301#;
+   TLS1_1_VERSION : constant := 16#0302#;
+   TLS1_2_VERSION : constant := 16#0303#;
 
    SSL_SENT_SHUTDOWN                 : constant := 1;
    SSL_RECEIVED_SHUTDOWN             : constant := 2;
@@ -805,33 +813,6 @@ package SSL.Thin is
    function TLS_client_method  return SSL_Method
      with Import, Convention => C, External_Name => "__aws_TLS_client_method";
 
-   function TLSv1_method         return SSL_Method
-     with Import, Convention => C, External_Name => "TLSv1_method";
-
-   function TLSv1_server_method  return SSL_Method
-     with Import, Convention => C, External_Name => "TLSv1_server_method";
-
-   function TLSv1_client_method  return SSL_Method
-     with Import, Convention => C, External_Name => "TLSv1_client_method";
-
-   function TLSv1_1_method         return SSL_Method
-     with Import, Convention => C, External_Name => "TLSv1_1_method";
-
-   function TLSv1_1_server_method  return SSL_Method
-     with Import, Convention => C, External_Name => "TLSv1_1_server_method";
-
-   function TLSv1_1_client_method  return SSL_Method
-     with Import, Convention => C, External_Name => "TLSv1_1_client_method";
-
-   function TLSv1_2_method         return SSL_Method
-     with Import, Convention => C, External_Name => "TLSv1_2_method";
-
-   function TLSv1_2_server_method  return SSL_Method
-     with Import, Convention => C, External_Name => "TLSv1_2_server_method";
-
-   function TLSv1_2_client_method  return SSL_Method
-     with Import, Convention => C, External_Name => "TLSv1_2_client_method";
-
    function SSL_CTX_new (Meth : SSL_Method) return SSL_CTX
      with Import, Convention => C, External_Name => "SSL_CTX_new";
 
@@ -898,7 +879,7 @@ package SSL.Thin is
      with Import, Convention => C, External_Name => "ERR_error_string_n";
 
    procedure ERR_remove_state (pid : int := 0)
-     with Import, Convention => C, External_Name => "ERR_remove_state";
+     with Import, Convention => C, External_Name => "__aws_ERR_remove_state";
 
    -----------------------------------------
    -- Connection handler control routines --
@@ -949,6 +930,9 @@ package SSL.Thin is
 
    function SSL_do_handshake (SSL : SSL_Handle) return int
      with Import, Convention => C, External_Name => "SSL_do_handshake";
+
+   function SSL_is_init_finished (SSL : SSL_Handle) return int
+     with Import, Convention => C, External_Name => "SSL_is_init_finished";
 
    function SSL_want (S : SSL_Handle) return int
      with Import, Convention => C, External_Name => "SSL_want";

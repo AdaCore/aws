@@ -116,9 +116,6 @@ package body AWS.Net.SSL is
       Inlen  : C.unsigned;
       Arg    : TSSL.Pointer) return C.int with Convention => C;
 
-   type Meth_Func is access function return TSSL.SSL_Method
-     with Convention => C;
-
    protected type TS_SSL is
 
       procedure Set_IO (Socket : in out Socket_Type);
@@ -263,7 +260,16 @@ package body AWS.Net.SSL is
    --  Prefix is the type of file key or certificate that was expected
 
    procedure Do_Handshake (Socket : in out Socket_Type; Success : out Boolean);
-   --  Perform SSL handshake
+   --  Perform SSL handshake with the handshake timeout
+
+   procedure Handshake (Socket : Socket_Type; Success : out Boolean);
+   --  Perform SSL handshake with the current timeout of the socket. Raise
+   --  Socket_Error if the certificate of the peer is not valid.
+
+   procedure Deferred_Handshake (Socket : Socket_Type);
+   --  Perform SSL handshake on the first read or write if it has not been done
+   --  yet. The plain connection is closed if the handshake fails, but not on
+   --  timeout as the handshake can then be continued by the next call.
 
    function Error_Stack return String renames Certificate.Impl.Error_Stack;
    --  Returns error stack of the last SSL error in multiple lines
@@ -510,62 +516,96 @@ package body AWS.Net.SSL is
       Wait   : Boolean     := True;
       Family : Family_Type := Family_Unspec)
    is
-      Success : Boolean;
-      Res     : C.int;
+
+      procedure Secure_Connection;
+      --  Create the SSL session on top of the plain connection
+
+      -----------------------
+      -- Secure_Connection --
+      -----------------------
+
+      procedure Secure_Connection is
+         Res : C.int;
+      begin
+         if Socket.Config = null then
+            Socket.Config := Get_Default_Client_Config;
+         end if;
+
+         Socket.Config.New_SSL (Socket);
+
+         if Socket.Config.Get_Check_Certificate then
+            --  Enable hostname validation
+            declare
+               H_Str : C.Strings.chars_ptr := C.Strings.New_String (Host);
+            begin
+               TSSL.SSL_set_hostflags
+                 (Socket.SSL, TSSL.X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
+
+               Res := TSSL.SSL_set1_host (Socket.SSL, H_Str);
+
+               C.Strings.Free (H_Str);
+
+               if Res = 0 then
+                  Raise_Socket_Error (Socket, "cannot set host : " & Host);
+               end if;
+            end;
+         end if;
+
+         Socket.Config.Set_IO (Socket);
+
+         if Socket.Sessn /= null then
+            Set_Session_Data (Socket, Socket.Sessn);
+            Socket.Sessn := null;
+         end if;
+
+         Set_Connect_State (Socket, Host);
+      end Secure_Connection;
+
    begin
       Net.Std.Connect (NSST (Socket), Host, Port, Wait, Family);
 
-      if Socket.Config = null then
-         Socket.Config := Get_Default_Client_Config;
-      end if;
+      begin
+         Secure_Connection;
+      exception
+         when others =>
+            --  Do not keep the plain connection open
 
-      Socket.Config.New_SSL (Socket);
-
-      if Socket.Config.Get_Check_Certificate then
-         --  Enable hostname validation
-         declare
-            H_Str : C.Strings.chars_ptr := C.Strings.New_String (Host);
-         begin
-            TSSL.SSL_set_hostflags
-              (Socket.SSL, TSSL.X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
-
-            Res := TSSL.SSL_set1_host (Socket.SSL, H_Str);
-
-            if Res = 0 then
-               Raise_Socket_Error (Socket, "cannot set host : " & Host);
-            end if;
-
-            C.Strings.Free (H_Str);
-         end;
-      end if;
-
-      Socket.Config.Set_IO (Socket);
-
-      if Socket.Sessn /= null then
-         Set_Session_Data (Socket, Socket.Sessn);
-         Socket.Sessn := null;
-      end if;
-
-      Set_Connect_State (Socket, Host);
+            Net.Std.Shutdown (NSST (Socket));
+            raise;
+      end;
 
       if Wait then
          --  Do handshake only in case of wait connection completion
 
-         Do_Handshake (Socket, Success);
-
-         if not Success then
-            declare
-               Error_Text : constant String := Error_Stack;
-            begin
-               Net.Log.Error (Socket, Error_Text);
-
-               Net.Std.Shutdown (NSST (Socket));
-
-               raise Socket_Error with Error_Text;
-            end;
-         end if;
+         Do_Handshake (Socket);
       end if;
    end Connect;
+
+   ------------------------
+   -- Deferred_Handshake --
+   ------------------------
+
+   procedure Deferred_Handshake (Socket : Socket_Type) is
+      Success : Boolean;
+   begin
+      if TSSL.SSL_is_init_finished (Socket.SSL) /= 0 then
+         return;
+      end if;
+
+      Handshake (Socket, Success);
+
+      if not Success then
+         Raise_Socket_Error (Socket, Error_Stack);
+      end if;
+
+   exception
+      when E : others =>
+         if not Is_Timeout (E) then
+            Net.Std.Shutdown (NSST (Socket));
+         end if;
+
+         raise;
+   end Deferred_Handshake;
 
    --------------------
    -- DH_Generate_cb --
@@ -584,48 +624,10 @@ package body AWS.Net.SSL is
    ------------------
 
    procedure Do_Handshake
-     (Socket : in out Socket_Type; Success : out Boolean)
-   is
-      use TSSL;
-      Res  : C.int;
-      SRes : C.long;
+     (Socket : in out Socket_Type; Success : out Boolean) is
    begin
-      Success := False;
       Socket.Set_Timeout (Socket.Config.Get_Handshake_Timeout);
-
-      loop
-         Res := SSL_do_handshake (Socket.SSL);
-
-         Success := Res = 1;
-
-         exit when Success;
-
-         case SSL_get_error (Socket.SSL, Res) is
-            when SSL_ERROR_WANT_READ  => Socket_Read (Socket);
-            when SSL_ERROR_WANT_WRITE => Socket_Write (Socket);
-            when others               => exit;
-         end case;
-      end loop;
-
-      if Success and then Socket.Config.Get_Check_Certificate then
-         --  And also check SSL context
-
-         SRes := SSL_get_verify_result (Socket.SSL);
-
-         if SRes /= X509_V_OK then
-            declare
-               Err : constant Cstr.chars_ptr :=
-                       X509_verify_cert_error_string (SRes);
-            begin
-               Raise_Socket_Error
-                 (Socket, "certificate verification error : ("
-                  & AWS.Utils.Image (Natural (SRes)) & ") "
-                  & Cstr.Value (Err));
-            end;
-         end if;
-      end if;
-
-      Socket_Write (Socket);
+      Handshake (Socket, Success);
    end Do_Handshake;
 
    procedure Do_Handshake (Socket : in out Socket_Type) is
@@ -636,6 +638,14 @@ package body AWS.Net.SSL is
       if not Success then
          Raise_Socket_Error (Socket, Error_Stack);
       end if;
+
+   exception
+      when others =>
+         --  The certificate has been refused, or the handshake has failed or
+         --  timed out, do not keep the plain connection open.
+
+         Net.Std.Shutdown (NSST (Socket));
+         raise;
    end Do_Handshake;
 
    --------------
@@ -926,6 +936,50 @@ package body AWS.Net.SSL is
       return Config;
    end Get_Default_Server_Config;
 
+   ---------------
+   -- Handshake --
+   ---------------
+
+   procedure Handshake (Socket : Socket_Type; Success : out Boolean) is
+      use TSSL;
+      Res  : C.int;
+      SRes : C.long;
+   begin
+      loop
+         Res := SSL_do_handshake (Socket.SSL);
+
+         Success := Res = 1;
+
+         exit when Success;
+
+         case SSL_get_error (Socket.SSL, Res) is
+            when SSL_ERROR_WANT_READ  => Socket_Read (Socket);
+            when SSL_ERROR_WANT_WRITE => Socket_Write (Socket);
+            when others               => exit;
+         end case;
+      end loop;
+
+      if Success and then Socket.Config.Get_Check_Certificate then
+         --  And also check SSL context
+
+         SRes := SSL_get_verify_result (Socket.SSL);
+
+         if SRes /= X509_V_OK then
+            declare
+               Err : constant Cstr.chars_ptr :=
+                       X509_verify_cert_error_string (SRes);
+            begin
+               Raise_Socket_Error
+                 (Socket, "certificate verification error : ("
+                  & AWS.Utils.Image (Natural (SRes)) & ") "
+                  & Cstr.Value (Err));
+            end;
+         end if;
+      end if;
+
+      Socket_Write (Socket);
+   end Handshake;
+
    -----------------
    -- Init_Random --
    -----------------
@@ -1066,6 +1120,8 @@ package body AWS.Net.SSL is
       Len   : C.int;
       First : Stream_Element_Offset := Data'First;
    begin
+      Deferred_Handshake (Socket);
+
       loop
          Len := TSSL.SSL_read
                   (Socket.SSL, Data (First)'Address,
@@ -1189,6 +1245,8 @@ package body AWS.Net.SSL is
          Last := Last_Index (Data'First, 0);
          return;
       end if;
+
+      Deferred_Handshake (Socket);
 
       if not RW.Can_Wait then
          declare
@@ -2353,26 +2411,55 @@ package body AWS.Net.SSL is
 
          use Interfaces.C;
 
-         Methods : constant array (Method) of Meth_Func :=
-                     [TLS            => TSSL.TLS_method'Access,
-                      TLS_Server     => TSSL.TLS_server_method'Access,
-                      TLS_Client     => TSSL.TLS_client_method'Access,
-                      TLSv1          => TSSL.TLSv1_method'Access,
-                      TLSv1_Server   => TSSL.TLSv1_server_method'Access,
-                      TLSv1_Client   => TSSL.TLSv1_client_method'Access,
-                      TLSv1_1        => TSSL.TLSv1_1_method'Access,
-                      TLSv1_1_Server => TSSL.TLSv1_1_server_method'Access,
-                      TLSv1_1_Client => TSSL.TLSv1_1_client_method'Access,
-                      TLSv1_2        => TSSL.TLSv1_2_method'Access,
-                      TLSv1_2_Server => TSSL.TLSv1_2_server_method'Access,
-                      TLSv1_2_Client => TSSL.TLSv1_2_client_method'Access];
+         --  The methods for a single version of the protocol do not exist
+         --  anymore in OpenSSL 4.0. The generic ones are used, and the version
+         --  is set into the context if needed.
+
+         Meth    : constant TSSL.SSL_Method :=
+                     (case Security_Mode is
+                         when TLS | TLSv1 | TLSv1_1 | TLSv1_2 =>
+                           TSSL.TLS_method,
+                         when TLS_Server
+                            | TLSv1_Server | TLSv1_1_Server | TLSv1_2_Server =>
+                           TSSL.TLS_server_method,
+                         when TLS_Client
+                            | TLSv1_Client | TLSv1_1_Client | TLSv1_2_Client =>
+                           TSSL.TLS_client_method);
+
+         Version : constant C.long :=
+                     (case Security_Mode is
+                         when TLS | TLS_Server | TLS_Client =>
+                           0,
+                         when TLSv1 | TLSv1_Server | TLSv1_Client =>
+                           TSSL.TLS1_VERSION,
+                         when TLSv1_1 | TLSv1_1_Server | TLSv1_1_Client =>
+                           TSSL.TLS1_1_VERSION,
+                         when TLSv1_2 | TLSv1_2_Server | TLSv1_2_Client =>
+                           TSSL.TLS1_2_VERSION);
+         --  The only version accepted, or 0 to negotiate it
 
       begin
          --  Initialize context
 
-         Context := TSSL.SSL_CTX_new (Methods (Security_Mode).all);
+         Context := TSSL.SSL_CTX_new (Meth);
 
          Error_If (Context = TSSL.Null_CTX);
+
+         if Version /= 0 then
+            Error_If
+              (TSSL.SSL_CTX_ctrl
+                 (Ctx  => Context,
+                  Cmd  => TSSL.SSL_CTRL_SET_MIN_PROTO_VERSION,
+                  Larg => Version,
+                  Parg => TSSL.Null_Pointer) = 0);
+
+            Error_If
+              (TSSL.SSL_CTX_ctrl
+                 (Ctx  => Context,
+                  Cmd  => TSSL.SSL_CTRL_SET_MAX_PROTO_VERSION,
+                  Larg => Version,
+                  Parg => TSSL.Null_Pointer) = 0);
+         end if;
 
          if not Ticket_Support then
             Error_If
