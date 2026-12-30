@@ -216,6 +216,23 @@ AWS.Context = new function() {
    @@-----------
 
    @@-- --------------------------------
+   @@-- Returns true if the URL is a page of this server (same scheme, host
+   @@-- and port). The context id must not be sent to another one.
+
+   this.is_internal = function (href)
+   {
+      if (href.charAt(0) == '#') return false;
+
+      try {
+         var url = new URL(href, document.baseURI);
+         return (url.protocol == 'http:' || url.protocol == 'https:')
+            && url.origin == window.location.origin;
+      } catch (e) {
+         return false;
+      }
+   }
+
+   @@-- --------------------------------
    @@-- Returns the context id
 
    this.get = function ()
@@ -249,7 +266,7 @@ AWS.Context = new function() {
       for (k = 0; k < anchors.length; k++) {
          var href = anchors[k].getAttribute('href');
 
-         if (href != null && is_internal (href)) {
+         if (href != null && AWS.Context.is_internal (href)) {
             anchors[k].setAttribute
                ('href', AWS.Context.href_add_anchor(href));
          }
@@ -265,7 +282,7 @@ AWS.Context = new function() {
          if (action != null
              && action != ""
              && action.indexOf("http:", 0) != 0
-             && is_internal (action)
+             && AWS.Context.is_internal (action)
              && forms[k].getAttribute('onsubmit') == null)
          {
             add_context_to_form (forms[k]);
@@ -328,23 +345,6 @@ AWS.Context = new function() {
    @@------------
    @@-- PRIVATE
    @@------------
-
-   @@-- --------------------------------
-   @@-- Returns true if the URL is a page of this server. The context id must
-   @@-- not be sent to another one.
-
-   function is_internal (href)
-   {
-      if (href.charAt(0) == '#') return false;
-
-      try {
-         var url = new URL(href, document.baseURI);
-         return (url.protocol == 'http:' || url.protocol == 'https:')
-            && url.hostname == window.location.hostname;
-      } catch (e) {
-         return false;
-      }
-   }
 
    @@-- --------------------------------
    @@-- Append or update context into form
@@ -415,9 +415,10 @@ AWS.Ajax = new function() {
    }
 
    @@-- --------------------------------
-   @@-- Call url?pars, with the context, then oncomplete with the response:
-   @@-- attributes responseText and responseXML. An error is reported to the
-   @@-- user, oncomplete is called in all cases.
+   @@-- Call url?pars, with the context if the URL is a page of this server,
+   @@-- then oncomplete with the response: attributes responseText and
+   @@-- responseXML. An error is reported to the user, oncomplete is called in
+   @@-- all cases.
 
    this.get = function (url, pars, oncomplete)
    {
@@ -426,7 +427,9 @@ AWS.Ajax = new function() {
 
       responders ('onCreate', request);
 
-      this.send (url, {pars: AWS.Context.add_ajax(pars)})
+      if (AWS.Context.is_internal (url)) pars = AWS.Context.add_ajax(pars);
+
+      this.send (url, {pars: pars})
       .then(function (response) {
          try {
             if (!response.ok) AWS.Tools.report_error(response);
@@ -797,7 +800,7 @@ AWS.Ajax.XML = new function() {
 
       if (url.indexOf('http',0) == -1
           && url.indexOf('@_CTX_WB_@') == -1
-          && url[0] != '#')
+          && AWS.Context.is_internal (url))
       {
          @@--  pointing inside server and no context
          url = AWS.Context.href_add_anchor(url);
@@ -1279,9 +1282,7 @@ AWS.Attributes = new function() {
 
       @@--  The context is only for this server
 
-      if (context != ""
-          && new URL(url, document.baseURI).origin == window.location.origin)
-      {
+      if (context != "" && AWS.Context.is_internal (url)) {
          headers['AWS-Context'] = context;
       }
 

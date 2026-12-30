@@ -83,6 +83,8 @@
          l_after: "/page?b=2&CTX_WB=CID",
          l_http:  "http://example.com/",
          l_https: "https://example.com/",
+         l_port:  "http://localhost:1/page",
+         l_scheme: "https://" + location.host + "/page",
          l_mail:  "mailto:a@example.com",
          l_tel:   "tel:123",
          l_js:    "javascript:void(0)",
@@ -94,6 +96,55 @@
 
       report("form in", hidden("f_in") == "true", hidden("f_in"));
       report("form out", hidden("f_out") == "none", hidden("f_out"));
+      report("form port", hidden("f_port") == "none", hidden("f_port"));
+
+      ajax_url("ajax in", "/page", "/page?a=1&CTX_WB=CID");
+      ajax_url("ajax port", "http://localhost:1/page",
+               "http://localhost:1/page?a=1");
+
+      location_url("location in", "/page",
+                   location.origin + "/page?CTX_WB=CID");
+      location_url("location port", "//localhost:1/page",
+                   "http://localhost:1/page");
+   }
+
+   //  Check the URL requested by AWS.Ajax.get, nothing is sent
+
+   function ajax_url(name, url, expected) {
+      var real    = window.fetch;
+      var current = "";
+
+      window.fetch = function (u) {
+         current = u;
+         return Promise.resolve(new Response(""));
+      };
+
+      try {
+         AWS.Ajax.get(url, "a=1", function () {});
+      } finally {
+         window.fetch = real;
+      }
+
+      current = current.split(AWS.Context.get()).join("CID");
+      report(name, current == expected, current);
+   }
+
+   //  Check the URL used by the location action, the page is not left
+
+   function location_url(name, url, expected) {
+      var current = "";
+
+      function cancel(event) {
+         current = event.destination.url;
+         event.preventDefault();
+      }
+
+      navigation.addEventListener("navigate", cancel);
+      xml('<location url="' + url + '"/>');
+      navigation.removeEventListener("navigate", cancel);
+
+      current = current.split(AWS.Context.get()).join("CID");
+      report(name, current == expected, current);
    }
 
    async function actions() {

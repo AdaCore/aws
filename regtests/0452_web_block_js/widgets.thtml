@@ -9,12 +9,15 @@
 <a id="l_after" href="/page?CTX_WB=old&b=2">x</a>
 <a id="l_http" href="http://example.com/">x</a>
 <a id="l_https" href="https://example.com/">x</a>
+<a id="l_port" href="http://localhost:1/page">x</a>
+<a id="l_scheme" href="https://@_HOST_@/page">x</a>
 <a id="l_mail" href="mailto:a@example.com">x</a>
 <a id="l_tel" href="tel:123">x</a>
 <a id="l_js" href="javascript:void(0)">x</a>
 <a id="l_frag" href="#frag">x</a>
 <form id="f_in" action="/page"></form>
 <form id="f_out" action="https://example.com/"></form>
+<form id="f_port" action="//localhost:1/page"></form>
 
 <div id="d1">d1</div>
 <div id="d2">d2</div>
