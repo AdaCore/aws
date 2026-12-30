@@ -54,28 +54,28 @@
 == api
 <xsd:complexType name="Remote">
 <xsd:all>
-<xsd:element name="Loc" type="n2:Items.Locations"/>
-<xsd:element name="Low" type="n2:Items.Low_Numbers"/>
-<xsd:element name="Nat" type="n2:Items.Naturals"/>
-<xsd:element name="Txt" type="n2:Items.Texts"/>
-<xsd:element name="Ver" type="n2:Items.Very_Smalls"/>
-<xsd:element name="War" type="n2:Items.Warms"/>
-<xsd:complexType name="Items.Locations">
+<xsd:element name="Loc" type="n2:Locations"/>
+<xsd:element name="Low" type="n2:Low_Numbers"/>
+<xsd:element name="Nat" type="n2:Naturals"/>
+<xsd:element name="Txt" type="n2:Texts"/>
+<xsd:element name="Ver" type="n2:Very_Smalls"/>
+<xsd:element name="War" type="n2:Warms"/>
+<xsd:complexType name="Locations">
 <xsd:sequence>
 <xsd:element name="x" type="n2:Point"
-<xsd:complexType name="Items.Low_Numbers">
+<xsd:complexType name="Low_Numbers">
 <xsd:sequence>
 <xsd:element name="x" type="n2:Number"
-<xsd:complexType name="Items.Naturals">
+<xsd:complexType name="Naturals">
 <xsd:sequence>
 <xsd:element name="x" type="xsd:int"
-<xsd:complexType name="Items.Texts">
+<xsd:complexType name="Texts">
 <xsd:sequence>
 <xsd:element name="x" type="xsd:string"
-<xsd:complexType name="Items.Very_Smalls">
+<xsd:complexType name="Very_Smalls">
 <xsd:sequence>
 <xsd:element name="x" type="xsd:int"
-<xsd:complexType name="Items.Warms">
+<xsd:complexType name="Warms">
 <xsd:sequence>
 <xsd:element name="x" type="n2:Color"
 <xsd:complexType name="Point">

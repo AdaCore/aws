@@ -36,6 +36,7 @@ with GPR2.Project.Tree;
 with AWS.Utils;
 with SOAP.Name_Space;
 with SOAP.Types;
+with SOAP.WSDL;
 
 with Ada2WSDL.Definitions;
 with Ada2WSDL.Options;
@@ -157,6 +158,9 @@ package body Ada2WSDL.Parser is
 
    procedure Analyze_Type (Node : Ada_Node'Class);
    --  Analyze a type declaration (array, derived, etc.)
+
+   procedure Analyze_Package_Instantiation (Node : Ada_Node'Class);
+   --  Analyze a package instantiation, nothing is done if this is not a vector
 
    procedure Analyze_Subtype (Node : Subtype_Decl'Class);
    --  Analyze a subtype declaration
@@ -497,6 +501,183 @@ package body Ada2WSDL.Parser is
       return E_Type;
    end Analyze_Array_Component;
 
+   -----------------------------------
+   -- Analyze_Package_Instantiation --
+   -----------------------------------
+
+   procedure Analyze_Package_Instantiation (Node : Ada_Node'Class) is
+
+      function Predefined_Type (Decl : Base_Type_Decl) return String;
+      --  Returns the WSDL name of the type for a date or time declared in
+      --  Ada.Calendar or SOAP.Types, or for an enumeration if described as a
+      --  string, and the empty string otherwise.
+
+      function Item_Type (E : Expr) return Base_Type_Decl;
+      --  Return the type of the items given by E. This is the root type
+      --  if E is a subtype which cannot be referenced in the WSDL: the
+      --  subtype of a record or of an enumeration, or a subtype declared
+      --  in another package.
+
+      function Is_External (Decl : Base_Type_Decl) return Boolean is
+        (not Is_Standard (Decl)
+         and then Unit_Name (Decl) /= Unit_Name (Node));
+      --  True if Decl is a type of the user or of a library which is not
+      --  declared in the same unit as the vector.
+
+      function Is_WSDL_Type (Name : String) return Boolean;
+      --  True if there is a predefined type for Name in WSDL
+
+      function T_Decl (E : Expr) return Ada_Node'Class;
+      --  Return the type declaration to use for the name-space
+
+      function T_Name (E : Expr) return Ada_Node'Class;
+      --  Return the type name
+
+      ------------------
+      -- Is_WSDL_Type --
+      ------------------
+
+      function Is_WSDL_Type (Name : String) return Boolean is
+         P        : SOAP.WSDL.Parameter_Type;
+         Standard : Boolean;
+      begin
+         SOAP.WSDL.From_Ada (Name, P, Standard);
+         return Standard;
+      end Is_WSDL_Type;
+
+      ---------------
+      -- Item_Type --
+      ---------------
+
+      function Item_Type (E : Expr) return Base_Type_Decl is
+         Decl : constant Base_Type_Decl :=
+                  E.As_Name.P_Name_Designated_Type;
+      begin
+         if Decl.Kind = Ada_Subtype_Decl then
+            declare
+               Root : constant Base_Type_Decl :=
+                        Get_Root_Type (Decl.As_Subtype_Decl);
+            begin
+               if E.Kind = Ada_Dotted_Name
+                 or else Is_External (Decl)
+                 or else Root.As_Type_Decl.F_Type_Def.Kind
+                           in Ada_Record_Type_Def | Ada_Enum_Type_Def
+               then
+                  return Root;
+               end if;
+            end;
+         end if;
+
+         return Decl;
+      end Item_Type;
+
+      ---------------------
+      -- Predefined_Type --
+      ---------------------
+
+      function Predefined_Type (Decl : Base_Type_Decl) return String is
+         Unit : constant String :=
+                  Characters.Handling.To_Lower (Unit_Name (Decl));
+         Name : constant String := Img (Decl.F_Name, Lower_Case => True);
+      begin
+         if Unit = "ada.calendar" and then Name = "time" then
+            return "datetime";
+         elsif Unit = "soap.types" and then Name = "local_date" then
+            return "date";
+         elsif Unit = "soap.types" and then Name = "local_time" then
+            return "time";
+         elsif Options.Enum_To_String
+           and then not Is_Standard (Decl)
+           and then Decl.Kind in Ada_Type_Decl
+           and then Decl.As_Type_Decl.F_Type_Def.Kind = Ada_Enum_Type_Def
+         then
+            return "string";
+         else
+            return "";
+         end if;
+      end Predefined_Type;
+
+      ------------
+      -- T_Decl --
+      ------------
+
+      function T_Decl (E : Expr) return Ada_Node'Class is
+         Decl : constant Base_Type_Decl := Item_Type (E);
+      begin
+         if E.Kind = Ada_Dotted_Name
+           or else Decl /= E.As_Name.P_Name_Designated_Type
+           or else (Is_External (Decl)
+                    and then not Is_WSDL_Type (Img (Decl.F_Name)))
+         then
+            return Decl;
+         else
+            return E;
+         end if;
+      end T_Decl;
+
+      ------------
+      -- T_Name --
+      ------------
+
+      function T_Name (E : Expr) return Ada_Node'Class is
+         Decl : constant Base_Type_Decl := Item_Type (E);
+      begin
+         if E.Kind = Ada_Dotted_Name
+           or else Decl /= E.As_Name.P_Name_Designated_Type
+         then
+            return Decl.F_Name;
+         else
+            return E.As_Identifier;
+         end if;
+      end T_Name;
+
+      G_Pck  : constant Generic_Package_Instantiation :=
+                 Node.As_Generic_Package_Instantiation;
+      G_Name : constant String :=
+                 Img (G_Pck.F_Generic_Pkg_Name, Lower_Case => True);
+   begin
+      if G_Name = "ada.containers.vectors" then
+         --  This is the instance of a standard vector container. The
+         --  name of the package is the name of the array type in WSDL
+         --  and the second parameter the array items' type.
+
+         declare
+            Params : constant Assoc_List := G_Pck.F_Params;
+         begin
+            if Params.Children_Count = 2 then
+               declare
+                  P : constant array (1 .. 2) of Param_Assoc :=
+                        [Params.List_Child (1).As_Param_Assoc,
+                         Params.List_Child (2).As_Param_Assoc];
+                  E : constant Expr := P (2).F_R_Expr;
+                  D : constant Base_Type_Decl := Item_Type (E);
+
+                  Predefined : constant String := Predefined_Type (D);
+               begin
+                  --  The type must also be described if it is not declared
+                  --  in the main unit.
+
+                  if Predefined = ""
+                    and then not Is_Standard (D)
+                    and then not Is_WSDL_Type (Img (D.F_Name))
+                  then
+                     Append_Deferred (D);
+                  end if;
+
+                  Definitions.Start_Array
+                    (NS             => Name_Space (Node),
+                     Name           => Img (G_Pck.F_Name),
+                     Component_NS   => Name_Space (T_Decl (E)),
+                     Component_Type => (if Predefined = ""
+                                        then Img (T_Name (E))
+                                        else Predefined),
+                     Length         => 0);
+               end;
+            end if;
+         end;
+      end if;
+   end Analyze_Package_Instantiation;
+
    ---------------------
    -- Analyze_Subtype --
    ---------------------
@@ -811,7 +992,8 @@ package body Ada2WSDL.Parser is
                   --  Set array's type name
 
                   Deferred_U_Arrays (U_Array_Index).Name :=
-                    To_Unbounded_String (Img (A_Inst));
+                    To_Unbounded_String
+                      (Img (A_Inst.P_Referenced_Decl.P_Defining_Name));
 
                   Deferred_U_Arrays (U_Array_Index).Length := 0;
 
@@ -1335,9 +1517,6 @@ package body Ada2WSDL.Parser is
          procedure Analyze_Routine (Node : Ada_Node'Class);
          --  A procedure or function declaration, analyse the parameters
 
-         procedure Analyze_Package_Instantiation (Node : Ada_Node'Class);
-         --  Analyze a package instantiation in the spec
-
          ---------------------
          -- Analyze_Package --
          ---------------------
@@ -1352,113 +1531,6 @@ package body Ada2WSDL.Parser is
                      Strings.Maps.To_Mapping (".", "-")));
             end if;
          end Analyze_Package;
-
-         -----------------------------------
-         -- Analyze_Package_Instantiation --
-         -----------------------------------
-
-         procedure Analyze_Package_Instantiation (Node : Ada_Node'Class) is
-
-            function Item_Type (E : Expr) return Base_Type_Decl;
-            --  Return the type of the items given by E. This is the root type
-            --  if E is a subtype which cannot be referenced in the WSDL: the
-            --  subtype of a record or of an enumeration, or a subtype declared
-            --  in another package.
-
-            function T_Decl (E : Expr) return Ada_Node'Class;
-            --  Return the type declaration to use for the name-space
-
-            function T_Name (E : Expr) return Ada_Node'Class;
-            --  Return the type name
-
-            ---------------
-            -- Item_Type --
-            ---------------
-
-            function Item_Type (E : Expr) return Base_Type_Decl is
-               Decl : constant Base_Type_Decl :=
-                        E.As_Name.P_Name_Designated_Type;
-            begin
-               if Decl.Kind = Ada_Subtype_Decl then
-                  declare
-                     Root : constant Base_Type_Decl :=
-                              Get_Root_Type (Decl.As_Subtype_Decl);
-                  begin
-                     if E.Kind = Ada_Dotted_Name
-                       or else Root.As_Type_Decl.F_Type_Def.Kind
-                                 in Ada_Record_Type_Def | Ada_Enum_Type_Def
-                     then
-                        return Root;
-                     end if;
-                  end;
-               end if;
-
-               return Decl;
-            end Item_Type;
-
-            ------------
-            -- T_Decl --
-            ------------
-
-            function T_Decl (E : Expr) return Ada_Node'Class is
-               Decl : constant Base_Type_Decl := Item_Type (E);
-            begin
-               if E.Kind = Ada_Dotted_Name
-                 or else Decl /= E.As_Name.P_Name_Designated_Type
-               then
-                  return Decl;
-               else
-                  return E;
-               end if;
-            end T_Decl;
-
-            ------------
-            -- T_Name --
-            ------------
-
-            function T_Name (E : Expr) return Ada_Node'Class is
-               Decl : constant Base_Type_Decl := Item_Type (E);
-            begin
-               if E.Kind = Ada_Dotted_Name
-                 or else Decl /= E.As_Name.P_Name_Designated_Type
-               then
-                  return Decl.F_Name;
-               else
-                  return E.As_Identifier;
-               end if;
-            end T_Name;
-
-            G_Pck  : constant Generic_Package_Instantiation :=
-                       Node.As_Generic_Package_Instantiation;
-            G_Name : constant String :=
-                       Img (G_Pck.F_Generic_Pkg_Name, Lower_Case => True);
-         begin
-            if G_Name = "ada.containers.vectors" then
-               --  This is the instance of a standard vector container. The
-               --  name of the package is the name of the array type in WSDL
-               --  and the second parameter the array items' type.
-
-               declare
-                  Params : constant Assoc_List := G_Pck.F_Params;
-               begin
-                  if Params.Children_Count = 2 then
-                     declare
-                        P : constant array (1 .. 2) of Param_Assoc :=
-                              [Params.List_Child (1).As_Param_Assoc,
-                               Params.List_Child (2).As_Param_Assoc];
-                        E : constant Expr := P (2).F_R_Expr;
-                     begin
-                        Definitions.Start_Array
-                          (NS             => Name_Space (Node),
-                           Name           => Img (G_Pck.F_Name),
-                           Component_NS   => Name_Space (T_Decl (E)),
-                           Component_Type => Img (T_Name (E)),
-                           Length         => 0);
-                     end;
-                  end if;
-               end;
-            end if;
-         end Analyze_Package_Instantiation;
 
          ---------------------
          -- Analyze_Routine --
@@ -1681,7 +1753,16 @@ package body Ada2WSDL.Parser is
                Prev_Index := Index;
 
                for K in First .. Index loop
-                  Analyze_Type (Deferred_Types (K));
+                  case Deferred_Types (K).Kind is
+                     when Ada_Generic_Package_Instantiation =>
+                        Analyze_Package_Instantiation (Deferred_Types (K));
+
+                     when Ada_Subtype_Decl =>
+                        Analyze_Subtype (Deferred_Types (K).As_Subtype_Decl);
+
+                     when others =>
+                        Analyze_Type (Deferred_Types (K));
+                  end case;
                end loop;
 
                exit when Prev_Index = Index;
@@ -2270,9 +2351,14 @@ package body Ada2WSDL.Parser is
                S_Type : constant Libadalang.Analysis.Name :=
                           Decl.As_Subtype_Indication.F_Name
                             .As_Dotted_Name.F_Prefix;
+               Inst   : constant Basic_Decl := S_Type.P_Referenced_Decl;
             begin
+               --  The package can be in another unit
+
+               Append_Deferred (Inst);
+
                return Build_Type
-                 (Img (S_Type), Name_Space (S_Type.P_Referenced_Decl));
+                 (Img (Inst.P_Defining_Name), Name_Space (Inst));
             end;
 
          else
