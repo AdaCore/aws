@@ -31,6 +31,7 @@ package OpenAPI2AWS.Parser is
       Service  : String;
       Endpoint : String;
       Ada_Spec : Boolean;
+      Skip     : Boolean;
       Quiet    : Boolean);
    --  Generate the service described by the document. Service is the name of
    --  the service, the default is the title of the document. Endpoint is the
@@ -38,15 +39,18 @@ package OpenAPI2AWS.Parser is
    --  Ada_Spec must be True if the types are coming from an Ada spec, the
    --  constraints are then checked by these types.
    --
-   --  The supported documents are the ones written by ada2openapi. The main
+   --  If Skip is True the operations which are not supported are ignored, with
+   --  a warning, instead of raising OpenAPI_Error.
+   --
+   --  The versions 3.0 and 3.1 of the specification are supported. The main
    --  restrictions are:
    --
-   --     - The parameters are in the path, the query or, in a JSON object, in
-   --       the body.
+   --     - The parameters are in the path, the query or the body, which must
+   --       be a JSON value.
    --
-   --     - The parameters and the properties of an object are all required.
+   --     - There is no equivalent for anyOf and oneOf, unless there is a
+   --       single schema and null, nor for the recursive schemas and the maps.
    --
-   --     - The objects, arrays and enumerations are named, that is described
-   --       into the components of the document.
+   --     - An optional or nullable value is a vector with at most one item.
 
 end OpenAPI2AWS.Parser;

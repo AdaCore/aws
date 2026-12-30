@@ -49,7 +49,7 @@ package @_UNIT_NAME_@.Client is
 @@END_IF@@
 @@INLINE(     \()(;\n      )(\))@@
 @@TABLE'ALIGN_ON(":")'TERSE@@
-@@IF@@ @_PARAMETER_MIN_@ = 0 and @_PARAMETER_MAX_@ = 1
+@@IF@@ @_PARAMETER_MIN_@ = 0
       @_PARAMETER_NAME_@ : @_PARAMETER_TYPE_@ := []
 @@ELSE@@
       @_PARAMETER_NAME_@ : @_PARAMETER_TYPE_@
@@ -73,7 +73,7 @@ package @_UNIT_NAME_@.Client is
 @@INLINE(     \()(;\n      )(\))@@
 Connection : in out AWS.Client.HTTP_Connection
 @@TABLE'ALIGN_ON(":")'TERSE@@
-@@IF@@ @_PARAMETER_MIN_@ = 0 and @_PARAMETER_MAX_@ = 1
+@@IF@@ @_PARAMETER_MIN_@ = 0
       @_PARAMETER_NAME_@ : @_PARAMETER_TYPE_@ := []
 @@ELSE@@
       @_PARAMETER_NAME_@ : @_PARAMETER_TYPE_@

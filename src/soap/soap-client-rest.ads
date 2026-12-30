@@ -36,6 +36,7 @@ pragma Ada_2022;
 with Ada.Exceptions;
 
 with AWS.Messages;
+with AWS.MIME;
 with AWS.Status;
 
 with SOAP.Parameters;
@@ -55,14 +56,20 @@ package SOAP.Client.REST is
    --  Returns the status code of the answer which has raised REST_Error
 
    function Call
-     (Connection : in out AWS.Client.HTTP_Connection;
-      Method     : AWS.Status.Request_Method;
-      Path       : String;
-      In_Path    : Parameters.List := Parameters.Empty_List;
-      In_Query   : Parameters.List := Parameters.Empty_List;
-      In_Body    : Parameters.List := Parameters.Empty_List) return String
+     (Connection   : in out AWS.Client.HTTP_Connection;
+      Method       : AWS.Status.Request_Method;
+      Path         : String;
+      In_Path      : Parameters.List := Parameters.Empty_List;
+      In_Query     : Parameters.List := Parameters.Empty_List;
+      In_Body      : Parameters.List := Parameters.Empty_List;
+      In_Content   : Parameters.List := Parameters.Empty_List;
+      Request_Type : String := AWS.MIME.Application_JSON;
+      Reply_Type   : String := AWS.MIME.Application_JSON) return String
      with Pre => Method in AWS.Status.GET | AWS.Status.POST | AWS.Status.PUT
-                           | AWS.Status.PATCH | AWS.Status.DELETE;
+                           | AWS.Status.PATCH | AWS.Status.DELETE
+                  and then Parameters.Argument_Count (In_Content) <= 1
+                  and then (Parameters.Argument_Count (In_Content) = 0
+                            or else Parameters.Argument_Count (In_Body) = 0);
    --  Send a request and return the content of the answer, empty if there is
    --  none. The parameters are:
    --
@@ -75,10 +82,17 @@ package SOAP.Client.REST is
    --                dot segment, as this would be the path of another
    --                resource (RFC 3986, 3.3).
    --
-   --     In_Query : the parameters to add in the query.
+   --     In_Query : the parameters to add in the query. An array is sent as
+   --                one parameter for each item.
    --
    --     In_Body  : the fields of the JSON object to send, there is no body if
    --                the list is empty.
+   --
+   --     In_Content : a single object which is the full body, In_Body must be
+   --                  empty.
+   --
+   --     Request_Type, Reply_Type : the media types of the body and of the
+   --                                answer, both are using the JSON syntax.
    --
    --  As for the other calls in AWS.Client, an error in the connection is seen
    --  as an answer with a status code 400 or 408.

@@ -15,10 +15,10 @@ pragma Warnings (Off);
 pragma Style_Checks (Off);
 
 with Ada.Exceptions;
+with Ada.Assertions;
 with Ada.Strings.Unbounded;
 
 with AWS.Messages;
-with AWS.MIME;
 with AWS.Services.Dispatchers.Route;
 with AWS.Translator;
 
@@ -67,13 +67,35 @@ package body @_UNIT_NAME_@.Server is
 @@IF@@ @_IP_LOCATION_@ = IN_PATH
                     & SOAP.Message.JSON.Load_Parameter
                         (Path, "@_IP_NAME_@", REST_Name, REST_Schema)
+@@ELSIF@@ @_IP_LOCATION_@ = IN_QUERY and @_IP_MIN_@ = 0
+                    & (if AWS.Status.Parameters (Request).Exist ("@_IP_NAME_@")
+                       then SOAP.Parameters.Empty_List
+                            & SOAP.Message.JSON.Load_Parameter
+                                (AWS.Status.Parameters (Request),
+                                 "@_IP_NAME_@", REST_Name, REST_Schema)
+                       else SOAP.Parameters.Empty_List)
+@@ELSIF@@ @_IP_LOCATION_@ = IN_CONTENT
+@@IF@@ @_IP_MIN_@ = 0
+                    & (if Integer (AWS.Status.Binary_Size (Request)) = 0
+                       then SOAP.Parameters.Empty_List
+                       else SOAP.Parameters.Empty_List
+                            & SOAP.Message.JSON.Load
+                                (AWS.Translator.To_String
+                                   (AWS.Status.Binary_Data (Request)),
+                                 "@_IP_NAME_@", REST_Name, REST_Schema))
+@@ELSE@@
+                    & SOAP.Message.JSON.Load
+                        (AWS.Translator.To_String
+                           (AWS.Status.Binary_Data (Request)),
+                         "@_IP_NAME_@", REST_Name, REST_Schema)
+@@END_IF@@
 @@ELSIF@@ @_IP_LOCATION_@ = IN_QUERY
                     & SOAP.Message.JSON.Load_Parameter
                         (AWS.Status.Parameters (Request),
                          "@_IP_NAME_@", REST_Name, REST_Schema)
 @@END_IF@@
 @@END_TABLE@@
-@@IF@@ @_HAS_BODY_@
+@@IF@@ @_HAS_BODY_@ and not @_HAS_CONTENT_@
 @@-- The first one is used if a name is found twice, so the parameters in the
 @@-- URL cannot be changed by the body.
                     & SOAP.Message.Parameters
@@ -86,13 +108,18 @@ package body @_UNIT_NAME_@.Server is
                     ;
 @@TABLE'TERSE@@
 @@IF@@ @_IP_KIND_@ = K_ARRAY and @_IP_MIN_@ /= 0
-         @_IP_NAME_@_@_IP_TYPE_NAME_@_Array : constant SOAP.Types.SOAP_Array :=
+         @_IP_DECL_NAME_@_@_IP_TYPE_NAME_@_Array : constant SOAP.Types.SOAP_Array :=
             SOAP.Parameters.Get (Params, "@_IP_NAME_@");
+@@ELSIF@@ @_IP_KIND_@ = K_ARRAY and @_IP_MAX_@ /= 1
+         @_IP_DECL_NAME_@_@_IP_TYPE_NAME_@_Array : constant SOAP.Types.SOAP_Array :=
+            (if SOAP.Parameters.Exist (Params, "@_IP_NAME_@")
+             then SOAP.Parameters.Get (Params, "@_IP_NAME_@")
+             else SOAP.Types.A (SOAP.Types.Set.Empty_Object, "@_IP_NAME_@"));
 @@ELSIF@@ (@_IP_KIND_@ = K_RECORD) and (@_IP_COMPOUND_SIZE_@ = 0)
-         @_IP_NAME_@_@_IP_TYPE_NAME_@_Record : constant SOAP.Types.SOAP_Record :=
+         @_IP_DECL_NAME_@_@_IP_TYPE_NAME_@_Record : constant SOAP.Types.SOAP_Record :=
             SOAP.Types.R (SOAP.Types.Set.Empty_Object, "@_IP_NAME_@");
 @@ELSIF@@ @_IP_KIND_@ = K_RECORD
-         @_IP_NAME_@_@_IP_TYPE_NAME_@_Record : constant SOAP.Types.SOAP_Record :=
+         @_IP_DECL_NAME_@_@_IP_TYPE_NAME_@_Record : constant SOAP.Types.SOAP_Record :=
             SOAP.Parameters.Get (Params, "@_IP_NAME_@");
 @@END_IF@@
 @@END_TABLE@@
@@ -101,6 +128,14 @@ package body @_UNIT_NAME_@.Server is
          @_GET_PARAMETERS_FROM_SOAP(@_IP_NAME_@)_@;
 @@END_TABLE@@
       begin
+@@TABLE'TERSE@@
+@@IF@@ @_IP_KIND_@ = K_ARRAY and @_IP_MIN_@ = 0 and @_IP_MAX_@ = 1
+         if SOAP.Parameters.Exist (Params, "@_IP_NAME_@") then
+            @_IP_DECL_NAME_@ := From_Optional_SOAP_Object
+              (SOAP.Parameters.Argument (Params, "@_IP_NAME_@"));
+         end if;
+@@END_IF@@
+@@END_TABLE@@
 @@TABLE'TERSE@@
          if @_CHECK_CONDITION_@ then
             raise Bad_Request with "@_CHECK_MESSAGE_@";
@@ -124,9 +159,10 @@ package body @_UNIT_NAME_@.Server is
             @_M_OUT_PARAMS()_@
 
             return AWS.Response.Build
-              (AWS.MIME.Application_JSON,
+              ("@_REPLY_TYPE_@",
                String'(SOAP.Message.JSON.Image
-                         (SOAP.Parameters.Argument (R_Params, 1))));
+                         (SOAP.Parameters.Argument (R_Params, 1))),
+               Status_Code => AWS.Messages.S@_STATUS_@);
          end;
 @@ELSE@@
 @@IF@@ @_HAS_INPUT_@
@@ -135,11 +171,12 @@ package body @_UNIT_NAME_@.Server is
          @_PROC_@;
 @@END_IF@@
 
-         return AWS.Response.Acknowledge (AWS.Messages.S204);
+         return AWS.Response.Acknowledge (AWS.Messages.S@_STATUS_@);
 @@END_IF@@
       end;
    exception
-      when Constraint_Error =>
+      when Constraint_Error | Ada.Assertions.Assertion_Error =>
+         --  The last one is for the predicates of the types
          if Is_Request_Valid then
             raise;
          else

@@ -121,6 +121,8 @@ package body CB is
       Add_TagV (O.CB_B_Trans, "PREFIX", To_String (O.Prefix));
 
       if O.REST then
+         Add_TagV
+           (O.CB_B_Trans, "REQUEST_TYPE", To_String (O.Request_Type));
          Add_TagV (O.CB_B_Trans, "METHOD", To_String (O.Method));
          Add_TagV (O.CB_B_Trans, "PATH", To_String (O.Path));
          Add_TagV (O.CB_B_Trans, "HAS_BODY", O.Has_Body);

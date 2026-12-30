@@ -11,7 +11,8 @@ A `REST` service exchanges `JSON` messages over `HTTP`. Such a service is
 described by an `OpenAPI` document, which has the same role as a `WSDL`
 document for `SOAP`: it contains the paths, the parameters, the results and
 the types of the service. `AWS` uses the version 3.1 of the
-`OpenAPI Specification <https://spec.openapis.org/oas/v3.1.0.html>`_.
+`OpenAPI Specification <https://spec.openapis.org/oas/v3.1.0.html>`_, documents
+with the version 3.0 can also be read.
 
 .. _Creating_OpenAPI_documents:
 
@@ -327,7 +328,8 @@ The errors are returned as a `Problem` object, `RFC 9457`:
   There is no such path, or it does not support this method.
 
 *415*
-  The body is not of type :file:`application/json`.
+  The body is not of the type given in the document, :file:`application/json`
+  most of the time.
 
 *500*
   An exception has been raised by the routine of the user.
@@ -410,38 +412,85 @@ directory::
 Supported OpenAPI documents
 ---------------------------
 
-`openapi2aws` reads the `JSON` documents using the version 3.1 of the
-specification. All the documents created by `ada2openapi` are supported. For
-other documents the restrictions are:
+`openapi2aws` reads the `JSON` documents using the version 3.0 or 3.1 of the
+specification. All the documents created by `ada2openapi` are supported, this
+section is about the other ones.
 
-* The parameters must be in the path, in the query or be properties of the
-  object in the body. The parameters in the headers or the cookies are not
-  supported. An object or an array is only supported in the body.
+.. highlight:: sh
 
-* All the parameters and properties must be required. The body is always
-  required, a warning is displayed if this is not the case in the document.
+An error is reported, with its location in the document, for a construct which
+is not supported. With option *-skip* the operation using it is ignored, with a
+warning, and the code is generated for the other ones::
 
-* The objects, the arrays and the enumerations must be described in the
-  `components/schemas` part of the document, as their name is the name of the
-  Ada type. An array of arrays is not supported.
+ $ openapi2aws -skip -s Pets pets.json
 
-* The keywords `allOf`, `anyOf`, `oneOf` and the other ones combining schemas
-  are not supported, nor are recursive schemas.
+A warning is also displayed for a constraint which is not checked by the
+generated code.
 
-* An operation must have an `operationId`, which is the name of the Ada
-  routine, and a single successful response: 200 with a content or 204 without
-  content.
+.. highlight:: ada
 
-* The names, and the values of the enumerations, must be valid Ada
-  identifiers.
+*Names*
+  The name of an operation is its `operationId`, or the method and the path if
+  there is none. The characters which are not allowed in an Ada identifier are
+  replaced by an underscore: `pet-id` is `pet_id`. A reserved word is prefixed
+  by `v_`, a digit by `n`, and `+1` is `plus_1`. The names in the messages are
+  the ones of the document. A name with a dot, a space or a non `ASCII`
+  character is not supported.
 
-An error is reported, with the location in the document, for a construct which
-is not supported.
+*Types*
+  The types are named after the ones in `components/schemas`. An object, an
+  array or an enumeration described elsewhere is named after the operation or
+  the type using it: `Pet_owner_Type` for the property `owner` of `Pet`.
 
-The minimum and maximum of a named type are the range of the Ada type. For a
-parameter without named type they are checked before calling the routine. The
-constraints of the other unnamed types are not checked, a warning is displayed
-for each of them.
+*Optional values*
+  A parameter or a property which is not required, or which can be null, is a
+  vector with at most one item, as for `wsdl2aws`. It is not sent if the vector
+  is empty::
+
+   Pet.Tag := [];
+   Pet.Tag := [To_Unbounded_String ("friendly")];
+
+  An optional array is empty if it is missing.
+
+*Parameters*
+  They are in the path or in the query, where an array is a repeated parameter
+  as in `?tag=a&tag=b`. A parameter in a header or in a cookie is ignored if it
+  is optional, and not supported otherwise.
+
+*Body*
+  The body must be of type :file:`application/json`, or a type with the suffix
+  :file:`+json`. If its schema is an object described in the operation there is
+  one parameter for each property. Otherwise the body is a single parameter
+  named after the schema, or `Content`. In the first case the body is always
+  required.
+
+*Responses*
+  The first successful response with a content is used, its status is the one
+  returned by the server. The errors are always `Problem` objects.
+
+*Combined schemas*
+  The objects in `allOf` are merged. In `anyOf` and `oneOf` only a single schema
+  with the type null is supported.
+
+*Constraints*
+  The minimum, maximum, lengths and pattern of a type in `components/schemas`
+  are checked by the Ada type. The lengths and the pattern are predicates, so
+  the generated code must be compiled with the assertions enabled. Patterns
+  using repetition counts, character classes as `\\d` or assertions are not
+  checked. The minimum and maximum of a parameter without named type are checked
+  before calling the routine.
+
+The following constructs are not supported: objects without properties and maps,
+recursive schemas, arrays of arrays, alternatives between types, references to
+other documents, forms and files.
+
+Option *-cb* needs an Ada spec. When the types are created from the document,
+the generic functions of the server must be instantiated and added to the
+dispatcher with their method and path::
+
+ function List_Pets_CB is new Pets_REST.Server.List_Pets_REST (List_Pets);
+
+ H.Register ("GET", "/api/pets", List_Pets_CB'Access);
 
 When option *-types* or *-spec* is used the types are the ones of the Ada spec.
 As for `wsdl2aws` all of them must be in a single package, and the arrays must
@@ -488,6 +537,10 @@ are:
 
 *-s name*
   Specify the service name, by default this is the title of the document.
+
+*-skip*
+  Ignore the operations which are not supported, with a warning, see
+  :ref:`Supported_OpenAPI_documents`.
 
 *-spec spec*
   Specify the name of the spec containing the routines, and the types if

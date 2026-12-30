@@ -1,0 +1,79 @@
+warning: #/paths/~1pets/get/parameters/2/schema: values of the enumeration not checked
+warning: #/paths/~1pets/get/parameters/3: parameter X-Trace ignored
+warning: #/paths/~1pets~1{pet-id}/patch/requestBody/content/application~1json/schema: the body is required by the generated code
+warning: #/paths/~1photo/put: operation ignored, #/paths/~1photo/put/requestBody/content: application/json expected
+warning: #/paths/~1ping/get: no response described, no content expected
+-- pets
+Rex DOG 1099511627776
+Rex DOG 1099511627776 tag a&b born 2024-02-29 owner me@localhost 3 toy ball toy bone
+Rex DOG 7 tag a&b born 2024-02-29 owner me@localhost 3 toy ball toy bone
+ 0
+x DOG 1099511627776 born 2024-02-29
+y z DOG 1099511627776 born 2024-02-29
+& DOG 1099511627776 born 2024-02-29
+x DOG 1099511627776 tag -age born 2024-02-29
+delete 12
+ 3 Max
+ 3 Max type cat
+limit:S400 <400 Bad Request: limit: must be at least 1>
+-- notes
+1 2 3 b 5 http://localhost/?a=1&b
+ 0 0 1
+ 2
+ 0
+ 16
+ 3
+-- requests
+add
+  S201 application/json
+  {"name":"A","kind":"cat","id":1099511627776}
+add, wrong kind
+  S400 application/problem+json
+  {"detail":"value out of range","status":400,"title":"Bad Request"}
+add, no kind
+  S400 application/problem+json
+  {"detail":"Argument named kind not found","status":400,"title":"Bad Request"}
+add, no body
+  S400 application/problem+json
+  {"detail":"invalid JSON, value expected (got DOC_END)","status":400,"title":"Bad Request"}
+list
+  S200 application/json
+  [{"name":"1","kind":"cat","id":1099511627776}]
+list, wrong limit
+  S400 application/problem+json
+  {"detail":"list_pets.limit: more than one value","status":400,"title":"Bad Request"}
+list, limit out of range
+  S400 application/problem+json
+  {"detail":"limit: must be at least 1","status":400,"title":"Bad Request"}
+delete 1
+delete
+  S202
+rename
+  S200 application/json
+  " 1 B"
+rename, wrong name
+  S400 application/problem+json
+  {"detail":"value out of range","status":400,"title":"Bad Request"}
+merge
+  S200 application/vnd.note+json
+  {"lines":[],"priority":3}
+merge, not an array
+  S400 application/problem+json
+  {"detail":"merge.Content: array expected","status":400,"title":"Bad Request"}
+merge, wrong type
+  S415 application/problem+json
+  {"detail":"The body must be of type application/vnd.notes+json","status":415,"title":"Unsupported Media Type"}
+count, no body
+  S200 application/json
+  0
+sum
+  S200 application/json
+  6
+sum, wrong type
+  S400 application/problem+json
+  {"detail":"Integer expected, found SOAP.TYPES.UNTYPED.UNTYPED","status":400,"title":"Bad Request"}
+sum, out of range
+  S400 application/problem+json
+  {"detail":"value out of range","status":400,"title":"Bad Request"}
+ping
+  S204

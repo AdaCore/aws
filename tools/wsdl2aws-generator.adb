@@ -325,8 +325,9 @@ package body WSDL2AWS.Generator is
    begin
       O.Locations := O.Locations & Location'Image;
 
-      if Location = In_Body then
-         O.Has_Body := True;
+      if Location in In_Body | In_Content then
+         O.Has_Body    := True;
+         O.Has_Content := Location = In_Content;
       else
          O.Has_URL := True;
       end if;
@@ -541,6 +542,13 @@ package body WSDL2AWS.Generator is
       Ada_Name : constant String := Ada_Format (Name);
 
    begin
+      if O.REST
+        and then not Filename
+        and then Strings.Fixed.Index (Name, ".") = 0
+      then
+         return To_Identifier (Name);
+      end if;
+
       if SOAP.Utils.Is_Ada_Reserved_Word (Name) then
          return "v_" & Ada_Name;
       else
@@ -1343,6 +1351,19 @@ package body WSDL2AWS.Generator is
                                then ""
                                else '.' & E_Name);
          begin
+            if O.REST and then P.Min = 0 and then P.Max = 1 then
+               --  An optional value, there is no array in the JSON document
+
+               if P.P = null then
+                  Output_Schema_Definition
+                    (O, Name & "@is_a", WSDL.Types.Name (P.E_Typ, True));
+               else
+                  Generate_Wrapper (Name, P.P);
+               end if;
+
+               return;
+            end if;
+
             if E_Name = "" then
                --  This is a set and not an array, inside we have a record
 
@@ -3125,6 +3146,16 @@ package body WSDL2AWS.Generator is
       end if;
    end Result_Type;
 
+   --------------------
+   -- Set_Media_Type --
+   --------------------
+
+   procedure Set_Media_Type (O : in out Object; Request, Response : String) is
+   begin
+      O.Request_Type := To_Unbounded_String (Request);
+      O.Reply_Type   := To_Unbounded_String (Response);
+   end Set_Media_Type;
+
    ----------------
    -- Set_Prefix --
    ----------------
@@ -3158,9 +3189,19 @@ package body WSDL2AWS.Generator is
       Templates.Clear (O.Check_Conds);
       Templates.Clear (O.Check_Texts);
       Templates.Clear (O.Locations);
-      O.Has_Body := False;
-      O.Has_URL  := False;
+      O.Has_Body    := False;
+      O.Has_Content := False;
+      O.Has_URL     := False;
    end Set_Route;
+
+   ----------------
+   -- Set_Status --
+   ----------------
+
+   procedure Set_Status (O : in out Object; Status : String) is
+   begin
+      O.Status := To_Unbounded_String (Status);
+   end Set_Status;
 
    ------------------
    -- Set_Timeouts --
@@ -3448,6 +3489,58 @@ package body WSDL2AWS.Generator is
    ----------
 
    package body Stub is separate;
+
+   -------------------
+   -- To_Identifier --
+   -------------------
+
+   function To_Identifier (Name : String) return String is
+
+      function Is_Valid (C : Character) return Boolean is
+        (C in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9');
+
+      Result : Unbounded_String;
+   begin
+      --  The sign is significant for names like +1 and -1
+
+      if Name'Length > 1
+        and then Name (Name'First) in '+' | '-'
+        and then Name (Name'First + 1) in '0' .. '9'
+      then
+         Append
+           (Result, (if Name (Name'First) = '+' then "plus_" else "minus_"));
+      end if;
+
+      for C of Name loop
+         if Is_Valid (C) then
+            Append (Result, C);
+
+         elsif Result /= Null_Unbounded_String
+           and then Element (Result, Length (Result)) /= '_'
+         then
+            Append (Result, '_');
+         end if;
+      end loop;
+
+      if Result /= Null_Unbounded_String
+        and then Element (Result, Length (Result)) = '_'
+      then
+         Head (Result, Length (Result) - 1);
+      end if;
+
+      if Result = Null_Unbounded_String then
+         return "empty";
+
+      elsif Element (Result, 1) in '0' .. '9' then
+         return "n" & To_String (Result);
+
+      elsif SOAP.Utils.Is_Ada_Reserved_Word (To_String (Result)) then
+         return "v_" & To_String (Result);
+
+      else
+         return To_String (Result);
+      end if;
+   end To_Identifier;
 
    ------------------
    -- To_Unit_Name --

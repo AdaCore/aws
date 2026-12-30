@@ -39,7 +39,7 @@ package body @_UNIT_NAME_@.Client is
 @@INLINE(     \()(;\n      )(\))@@
 Connection : in out AWS.Client.HTTP_Connection
 @@TABLE'ALIGN_ON(":")'TERSE@@
-@@IF@@ @_PARAMETER_MIN_@ = 0 and @_PARAMETER_MAX_@ = 1
+@@IF@@ @_PARAMETER_MIN_@ = 0
       @_PARAMETER_NAME_@ : @_PARAMETER_TYPE_@ := []
 @@ELSE@@
       @_PARAMETER_NAME_@ : @_PARAMETER_TYPE_@
@@ -53,6 +53,7 @@ Connection : in out AWS.Client.HTTP_Connection
       REST_In_Path  : SOAP.Parameters.List;
       REST_In_Query : SOAP.Parameters.List;
       REST_In_Body  : SOAP.Parameters.List;
+      REST_In_Content : SOAP.Parameters.List;
    begin
 @@IF@@ not @_IS_EMPTY:IP_DECL_NAME_@
       --  Set Parameters
@@ -89,6 +90,9 @@ Connection : in out AWS.Client.HTTP_Connection
                            In_Path  => REST_In_Path
                            In_Query => REST_In_Query
                            In_Body  => REST_In_Body
+                           In_Content => REST_In_Content
+                           Request_Type => "@_REQUEST_TYPE_@"
+                           Reply_Type => "@_REPLY_TYPE_@"
 @@END_INLINE@@
 @@IF@@ @_HAS_OUTPUT_@
          R_Param : constant SOAP.Parameters.List :=
@@ -139,7 +143,7 @@ Connection : in out AWS.Client.HTTP_Connection
 @@END_IF@@
 @@INLINE(     \()(;\n      )(\))@@
 @@TABLE'ALIGN_ON(":")'TERSE@@
-@@IF@@ @_PARAMETER_MIN_@ = 0 and @_PARAMETER_MAX_@ = 1
+@@IF@@ @_PARAMETER_MIN_@ = 0
       @_PARAMETER_NAME_@ : @_PARAMETER_TYPE_@ := []
 @@ELSE@@
       @_PARAMETER_NAME_@ : @_PARAMETER_TYPE_@

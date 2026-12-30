@@ -119,7 +119,8 @@ package SOAP.Message.JSON is
    --  Specification, 4.8.12.
    --
    --  Data_Error is raised if there is not exactly one value or if it is not a
-   --  valid one, the type must be a simple one.
+   --  valid one, the type must be a simple one or an array of a simple one. An
+   --  array has one item for each value (style form with explode).
 
    --------------
    -- Encoding --

@@ -144,9 +144,9 @@ R_Params :=
 @@-- ---------------------------------------------------------------------
 @@MACRO(GET_PARAMETER_FROM_SOAP)@@
 @@IF@@ @_IP_KIND_@ = K_ARRAY
-To_@_IP_TYPE_NAME_@_Type (SOAP.Types.V (@_$1_@_@_IP_TYPE_NAME_@_Array))
+To_@_IP_TYPE_NAME_@_Type (SOAP.Types.V (@_IP_DECL_NAME_@_@_IP_TYPE_NAME_@_Array))
 @@ELSIF@@ @_IP_KIND_@ = K_RECORD
-To_@_IP_TYPE_NAME_@_Type (@_$1_@_@_IP_TYPE_NAME_@_Record)
+To_@_IP_TYPE_NAME_@_Type (@_IP_DECL_NAME_@_@_IP_TYPE_NAME_@_Record)
 @@ELSIF@@ @_IP_KIND_@ = K_ENUMERATION
 @_IP_NS_NAME_@_@_IP_TYPE_NAME_@_Type'Value (SOAP.Utils.Get (SOAP.Parameters.Argument (Params, "@_$1_@")))
 @@ELSIF@@ @_IP_KIND_@ = K_SIMPLE

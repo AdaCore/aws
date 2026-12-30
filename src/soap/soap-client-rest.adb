@@ -36,7 +36,6 @@ with Ada.Strings.Unbounded;
 
 with GNATCOLL.JSON;
 
-with AWS.MIME;
 with AWS.Response;
 with AWS.URL;
 
@@ -80,18 +79,26 @@ package body SOAP.Client.REST is
    ----------
 
    function Call
-     (Connection : in out AWS.Client.HTTP_Connection;
-      Method     : AWS.Status.Request_Method;
-      Path       : String;
-      In_Path    : Parameters.List := Parameters.Empty_List;
-      In_Query   : Parameters.List := Parameters.Empty_List;
-      In_Body    : Parameters.List := Parameters.Empty_List) return String
+     (Connection   : in out AWS.Client.HTTP_Connection;
+      Method       : AWS.Status.Request_Method;
+      Path         : String;
+      In_Path      : Parameters.List := Parameters.Empty_List;
+      In_Query     : Parameters.List := Parameters.Empty_List;
+      In_Body      : Parameters.List := Parameters.Empty_List;
+      In_Content   : Parameters.List := Parameters.Empty_List;
+      Request_Type : String := AWS.MIME.Application_JSON;
+      Reply_Type   : String := AWS.MIME.Application_JSON) return String
    is
       URI      : constant String :=
                    Get_Path (Path, In_Path) & Get_Query (In_Query);
-      Has_Body : constant Boolean := Parameters.Argument_Count (In_Body) > 0;
+      Has_Body : constant Boolean :=
+                   Parameters.Argument_Count (In_Body) > 0
+                   or else Parameters.Argument_Count (In_Content) > 0;
       Content  : constant String :=
-                   (if Has_Body
+                   (if Parameters.Argument_Count (In_Content) > 0
+                    then Message.JSON.Image
+                           (Parameters.Argument (In_Content, 1))
+                    elsif Has_Body
                     then Message.JSON.Image
                            (Message.Payload.Build ("", In_Body))
                     else "");
@@ -100,12 +107,12 @@ package body SOAP.Client.REST is
    begin
       Headers.Add
         (AWS.Messages.Accept_Token,
-         AWS.MIME.Application_JSON & ", "
+         Reply_Type & ", "
          & AWS.MIME.Application_Problem_JSON);
 
       if Has_Body then
          Headers.Add
-           (AWS.Messages.Content_Type_Token, AWS.MIME.Application_JSON);
+           (AWS.Messages.Content_Type_Token, Request_Type);
       end if;
 
       case Method is
@@ -237,17 +244,38 @@ package body SOAP.Client.REST is
 
    function Get_Query (Params : Parameters.List) return String is
       Result : Unbounded_String;
+
+      procedure Append (Name : String; Value : Types.Object'Class);
+      --  Append a parameter
+
+      ------------
+      -- Append --
+      ------------
+
+      procedure Append (Name : String; Value : Types.Object'Class) is
+      begin
+         Append
+           (Result,
+            (if Result = Null_Unbounded_String then '?' else '&')
+            & AWS.URL.Encode (Name, To_Encode)
+            & '='
+            & AWS.URL.Encode
+                (Message.JSON.Parameter_Image (Value), To_Encode));
+      end Append;
+
    begin
       for K in 1 .. Parameters.Argument_Count (Params) loop
          declare
             P : constant Types.Object'Class := Parameters.Argument (Params, K);
          begin
-            Append
-              (Result,
-               (if K = 1 then '?' else '&')
-               & AWS.URL.Encode (Types.Name (P), To_Encode)
-               & '='
-               & AWS.URL.Encode (Message.JSON.Parameter_Image (P), To_Encode));
+            if P in Types.SOAP_Array'Class then
+               for Item of Types.V (Types.Composite'Class (P)) loop
+                  Append (Types.Name (P), Item);
+               end loop;
+
+            else
+               Append (Types.Name (P), P);
+            end if;
          end;
       end loop;
 

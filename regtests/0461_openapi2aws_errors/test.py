@@ -44,12 +44,13 @@ SCHEMAS = ["components", "schemas"]
 ORDER = SCHEMAS + ["Order"]
 NAME = ORDER + ["properties", "Name"]
 OK = {"description": "Success"}
+INT = {"type": "integer", "format": "int32"}
 
 
-def run(title, content):
+def run(title, content, options=[]):
     with open("doc.json", "w") as f:
         f.write(content)
-    exec_cmd("openapi2aws", ["doc.json"], output_file="tool.out",
+    exec_cmd("openapi2aws", options + ["doc.json"], output_file="tool.out",
              ignore_error=True)
     print("* " + title)
     for line in open("tool.out"):
@@ -76,23 +77,29 @@ run("text after", json.dumps(DOC) + "{}")
 run("duplicate", '{"openapi": "3.1.0", "openapi": "3.1.0"}')
 run("array", "[]")
 
-check("version", ["openapi"], "3.0.3")
+check("version", ["openapi"], "3.2.0")
+check("version 3.0", ["openapi"], "3.0.3")
 check("no path", ["paths"])
 check("wrong paths", ["paths"], [])
 check("title", ["info", "title"], "1 service")
+check("empty title", ["info", "title"], "")
 check("server variable", ["servers"], [{"url": "http://{host}/"}])
 check("path", ["paths"], {"get": DOC["paths"]["/get"]})
 check("path item", ["paths", "/get"], 1)
 
 check("no operationId", OP + ["operationId"])
 check("operationId", OP + ["operationId"], "get-order")
+check("method", ["paths", "/get"], {"trace": DOC["paths"]["/get"]["post"]})
 check("body reference", OP + ["requestBody"], {"$ref": "#/a"})
 check("optional body", OP + ["requestBody", "required"])
 check("body type", OP + ["requestBody", "content"], {"text/xml": {}})
 check("body", BODY, {"type": "integer"})
 check("no response", OP + ["responses"], {})
 check("responses", OP + ["responses"], {"200": OK, "204": OK})
-check("status", OP + ["responses"], {"201": OK})
+check("status", OP + ["responses"], {"206": OK})
+check("status range", OP + ["responses"], {"2XX": OK})
+check("only errors", OP + ["responses"], {"404": OK})
+check("missing responses", OP + ["responses"])
 check("no content", OP + ["responses"], {"200": OK})
 check("response reference", OP + ["responses"], {"200": {"$ref": "#/a"}})
 
@@ -101,7 +108,10 @@ check("no type", ID, {})
 check("types", ID, {"type": ["integer", "null"]})
 check("null", ID, {"type": "null"})
 check("boolean schema", ID, True)
-check("oneOf", ID, {"oneOf": []})
+check("oneOf", ID, {"oneOf": [INT, {"type": "string"}]})
+check("oneOf null", ID, {"oneOf": [INT, {"type": "null"}]})
+check("allOf", ID, {"allOf": [{"$ref": "#/components/schemas/Order"}, INT]})
+check("map", ID, {"type": "object", "additionalProperties": INT})
 check("minimum", ID, {"type": "integer", "minimum": 1.5, "maximum": 2})
 check("wrong minimum", ID, {"type": "integer", "minimum": "1"})
 check("unnamed array", ID, {"type": "array", "items": {"type": "string"}})
@@ -110,7 +120,6 @@ check("unnamed enum", ID, {"type": "string", "enum": ["A"]})
 check("external", ID, {"$ref": "types.json#/Id"})
 check("unknown", ID, {"$ref": "#/components/schemas/Id"})
 
-INT = {"type": "integer", "format": "int32"}
 Q = {"name": "Q", "in": "query", "required": True, "schema": INT}
 
 
@@ -132,12 +141,19 @@ check_param("path", path="/get/{Q}", in_="path")
 check_param("shared", path="/get/{A}",
             shared=[{**Q, "name": "A", "in": "path"}, {**Q, "schema": {}}])
 check_param("header", in_="header")
+check_param("optional header", in_="header", required=False)
+check_param("ignored header", in_="header", name="Accept")
 check_param("no name", name=None)
 check_param("no schema", schema=None)
 check_param("optional", required=None)
 check_param("style", style="deepObject")
 check_param("same name", name="id")
-check_param("wrong name", name="a-b")
+check_param("not an identifier", name="a-b")
+check_param("wrong name", name="a.b")
+check_param("name used by the client", name="connection")
+check_param("list", schema={"type": "array", "items": INT})
+check_param("no explode", schema={"type": "array", "items": INT},
+            explode=False)
 check_param("record", schema={"$ref": "#/components/schemas/Order"})
 check_param("not in path", in_="path")
 check_param("not described", path="/get/{A}")
@@ -146,14 +162,31 @@ check_param("shared not described", path="/get/{A}", shared=[Q])
 check("additional", ORDER + ["additionalProperties"], {"type": "string"})
 check("name", ORDER, {"type": "object", "required": ["first-name"],
                       "properties": {"first-name": {"type": "string"}}})
+check("same name", ORDER, {"type": "object",
+                           "properties": {"a-b": INT, "a_b": INT}})
 check("reserved word", ORDER, {"type": "object", "required": ["type"],
                                "properties": {"type": {"type": "string"}}})
 check("recursive", NAME, {"$ref": "#/components/schemas/Order"})
 check("enum", ORDER, {"type": "string", "enum": ["a", "b c"]})
+check("wrong enum", ORDER, {"type": "string", "enum": ["a", "A"]})
 check("no items", ORDER, {"type": "array"})
 check("size", ORDER, {"type": "array", "items": {"type": "string"},
                       "maxItems": 4})
 check("matrix", SCHEMAS,
       {"Order": {"type": "array", "items": {"$ref": "#/components/schemas/A"}},
        "A": {"type": "array", "items": {"type": "string"}}})
+for pattern in ("^[a-z]+$", "a", "^(a|b)c\\.$",
+                "^\\d$", "^a{2}$", "^a|b$", "(?:a)", "[", "^$"):
+    check("pattern " + pattern, ORDER, {"type": "string", "pattern": pattern})
 check("constraint", NAME, {"type": "string", "maxLength": 5})
+
+#  With -skip the operations not supported are ignored
+
+doc = copy.deepcopy(DOC)
+doc["paths"]["/other"] = copy.deepcopy(DOC["paths"]["/get"])
+doc["paths"]["/other"]["post"]["operationId"] = "Other"
+doc["paths"]["/get"]["post"]["requestBody"]["content"] = {"text/xml": {}}
+run("no skip", json.dumps(doc))
+run("skip", json.dumps(doc), ["-skip"])
+del doc["paths"]["/other"]
+run("skip all", json.dumps(doc), ["-skip"])

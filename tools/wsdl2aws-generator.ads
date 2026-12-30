@@ -177,15 +177,28 @@ package WSDL2AWS.Generator is
    --  Set the route of the next operation, to be called before New_Procedure.
    --  This also clears the checks and locations added by the routines below.
 
+   procedure Set_Status (O : in out Object; Status : String);
+   --  Set the status of the successful response for the next operation
+
+   procedure Set_Media_Type (O : in out Object; Request, Response : String);
+   --  Set the media types of the request body and of the response for the next
+   --  operation, the default is application/json.
+
    procedure Add_Check (O : in out Object; Condition, Message : String);
    --  Add a check on the parameters of the next operation. Condition is the
    --  Ada code which is true for a wrong request, Message is for the client.
 
-   type Parameter_Location is (In_Body, In_Path, In_Query);
+   type Parameter_Location is (In_Body, In_Content, In_Path, In_Query);
+   --  In_Body is for a field of the JSON object in the body, and In_Content
+   --  for a parameter which is the full body.
 
    procedure Add_Location (O : in out Object; Location : Parameter_Location);
    --  Set the location of an input parameter of the next operation. To be
    --  called for each parameter, in the same order as Input in New_Procedure.
+
+   function To_Identifier (Name : String) return String;
+   --  Returns a valid Ada identifier for the given name of a JSON message. The
+   --  result is Name if this is an Ada identifier.
 
 private
 
@@ -226,10 +239,14 @@ private
                          ("wsdl2aws SOAP Generator v" & Version);
       Method       : Unbounded_String; -- route of the current operation
       Path         : Unbounded_String;
+      Status       : Unbounded_String; -- status of a successful response
+      Request_Type : Unbounded_String; -- media types
+      Reply_Type   : Unbounded_String;
       Check_Conds  : Templates.Tag;    -- checks for the current operation
       Check_Texts  : Templates.Tag;
       Locations    : Templates.Tag;    -- of the parameters
       Has_Body     : Boolean := False; -- True if a parameter is in the body
+      Has_Content  : Boolean := False; -- True if a parameter is the body
       Has_URL      : Boolean := False; -- True if a parameter is in the URL
 
       Root_S_Trans : Templates.Translate_Set; -- service root package

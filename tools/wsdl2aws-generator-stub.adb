@@ -96,6 +96,9 @@ package body Stub is
          Add_TagV (O.Stub_S_Trans, "PATH", To_String (O.Path));
          Add_TagV (O.Stub_B_Trans, "METHOD", To_String (O.Method));
          Add_TagV (O.Stub_B_Trans, "PATH", To_String (O.Path));
+         Add_TagV
+           (O.Stub_B_Trans, "REQUEST_TYPE", To_String (O.Request_Type));
+         Add_TagV (O.Stub_B_Trans, "REPLY_TYPE", To_String (O.Reply_Type));
          Add_TagV (O.Stub_B_Trans, "IP_LOCATION", O.Locations);
       end if;
 

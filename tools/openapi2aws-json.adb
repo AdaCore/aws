@@ -21,8 +21,6 @@ with Ada.Streams.Stream_IO;
 with GNATCOLL.Buffer;
 with GNATCOLL.JSON;
 
-with AWS.Translator;
-
 package body OpenAPI2AWS.JSON is
 
    use Ada.Streams;
@@ -226,15 +224,16 @@ package body OpenAPI2AWS.JSON is
    begin
       Stream_IO.Open (File, Stream_IO.In_File, Filename);
 
+      --  Do not use the primary stack, some documents are large
+
       declare
-         Content : Stream_Element_Array
-                     (1 .. Stream_Element_Offset (Stream_IO.Size (File)));
-         Last    : Stream_Element_Offset;
+         Content : constant String_Access :=
+                     new String (1 .. Natural (Stream_IO.Size (File)));
       begin
-         Stream_IO.Read (File, Content, Last);
+         String'Read (Stream_IO.Stream (File), Content.all);
          Stream_IO.Close (File);
 
-         return AWS.Translator.To_String (Content (1 .. Last));
+         return Content.all;
       end;
 
    exception

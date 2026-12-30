@@ -49,6 +49,7 @@ procedure OpenAPI2AWS.Main is
    Has_Skel  : Boolean := True;
    Has_Spec  : Boolean := False;
    Is_Quiet  : Boolean := False;
+   Is_Skip   : Boolean := False;
 
    procedure Parse_Command_Line;
    --  Parse command line and set options
@@ -74,7 +75,7 @@ procedure OpenAPI2AWS.Main is
 
       loop
          case GNAT.Command_Line.Getopt
-           ("cb d e: http2 main: noskel nostub q s: spec: types:")
+           ("cb d e: http2 main: noskel nostub q s: skip spec: types:")
          is
             when ASCII.NUL =>
                exit;
@@ -112,6 +113,10 @@ procedure OpenAPI2AWS.Main is
                if GNAT.Command_Line.Full_Switch = "spec" then
                   Gen.Specs_From (GNAT.Command_Line.Parameter);
                   Has_Spec := True;
+
+               elsif GNAT.Command_Line.Full_Switch = "skip" then
+                  Is_Skip := True;
+
                else
                   Service :=
                     To_Unbounded_String (GNAT.Command_Line.Parameter);
@@ -176,6 +181,7 @@ procedure OpenAPI2AWS.Main is
       Put_Line ("   -nostub      Do not create the client units");
       Put_Line ("   -q           Quiet mode");
       Put_Line ("   -s name      Service name (default document title)");
+      Put_Line ("   -skip        Ignore the operations not supported");
       Put_Line ("   -spec  spec  Use procs/types from Ada spec");
       Put_Line ("   -types spec  Use types from Ada spec");
       New_Line;
@@ -189,6 +195,7 @@ begin
       Service  => To_String (Service),
       Endpoint => To_String (Endpoint),
       Ada_Spec => Has_Spec,
+      Skip     => Is_Skip,
       Quiet    => Is_Quiet);
 
 exception

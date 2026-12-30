@@ -711,22 +711,17 @@ package body SOAP.Message.JSON is
    is
       Scope : constant String := Get_Scope (Schema, Procedure_Name);
       Path  : constant String := Full_Name (Scope, Name);
-   begin
-      if Values.Count (Name) = 0 then
-         Error (Path, "parameter missing");
+      Text  : Unbounded_String;
 
-      elsif Values.Count (Name) > 1 then
-         Error (Path, "more than one value");
+      procedure Append_Text (Value, T_Name, Root : String);
+      --  Append the JSON value for the text Value. T_Name is the name of the
+      --  type and Root the corresponding standard type.
 
-      elsif not Schema.Contains (Path & "@is_a") then
-         Error (Path, "not found in the schema");
-      end if;
+      -----------------
+      -- Append_Text --
+      -----------------
 
-      declare
-         Value  : constant String := Values.Get (Name);
-         T_Name : constant String := Schema (Path & "@is_a");
-         Root   : constant String := Root_Type (Schema, T_Name);
-         Text   : Unbounded_String;
+      procedure Append_Text (Value, T_Name, Root : String) is
       begin
          if Root = "boolean" then
             if Value not in "true" | "false" then
@@ -754,6 +749,52 @@ package body SOAP.Message.JSON is
 
          else
             Append_String (Value, Text);
+         end if;
+      end Append_Text;
+
+   begin
+      if not Schema.Contains (Path & "@is_a") then
+         Error (Path, "not found in the schema");
+      end if;
+
+      declare
+         T_Name : constant String := Schema (Path & "@is_a");
+      begin
+         if T_Name = "@array" then
+            --  The type of the items is not described if this is a standard
+            --  one, they are then converted from the string.
+
+            declare
+               Item   : constant String :=
+                          Full_Name (Path, Item_Name (Schema, Path)) & "@is_a";
+               I_Name : constant String :=
+                          (if Schema.Contains (Item)
+                           then Schema (Item)
+                           else "xsd:string");
+               Root   : constant String := Root_Type (Schema, I_Name);
+            begin
+               Append (Text, '[');
+
+               for K in 1 .. Values.Count (Name) loop
+                  if K > 1 then
+                     Append (Text, ',');
+                  end if;
+
+                  Append_Text (Values.Get (Name, K), I_Name, Root);
+               end loop;
+
+               Append (Text, ']');
+            end;
+
+         elsif Values.Count (Name) = 0 then
+            Error (Path, "parameter missing");
+
+         elsif Values.Count (Name) > 1 then
+            Error (Path, "more than one value");
+
+         else
+            Append_Text
+              (Values.Get (Name), T_Name, Root_Type (Schema, T_Name));
          end if;
 
          return Load (To_String (Text), Name, Scope, Schema);

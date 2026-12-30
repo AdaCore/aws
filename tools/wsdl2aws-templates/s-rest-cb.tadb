@@ -85,7 +85,7 @@ package body @_UNIT_NAME_@.CB is
          Path      => "@_PATH_@",
          Action    => @_PROC_@_REST'Access,
 @@IF@@ @_HAS_BODY_@
-         Body_Type => "application/json");
+         Body_Type => "@_REQUEST_TYPE_@");
 @@ELSE@@
          Body_Type => "");
 @@END_IF@@

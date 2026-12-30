@@ -1,0 +1,100 @@
+{
+  "openapi": "3.1.0",
+  "info": {"title": "Notes", "version": "1.0"},
+  "paths": {
+    "/notes": {
+      "post": {
+        "operationId": "merge",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/vnd.notes+json": {
+              "schema": {
+                "type": "array",
+                "items": {"$ref": "#/components/schemas/Note"}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A note with all the texts",
+            "content": {
+              "application/vnd.note+json": {
+                "schema": {"$ref": "#/components/schemas/Alias"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/count": {
+      "put": {
+        "operationId": "count",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/Note"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Number of lines, 0 without a note",
+            "content": {
+              "application/json": {"schema": {"type": "integer"}}
+            }
+          }
+        }
+      }
+    },
+    "/sum": {
+      "get": {
+        "operationId": "sum",
+        "parameters": [
+          {
+            "name": "v",
+            "in": "query",
+            "required": true,
+            "schema": {"type": "array", "items": {"$ref": "#/components/schemas/Priority"}}
+          },
+          {
+            "name": "w",
+            "in": "query",
+            "schema": {"type": "array", "items": {"type": "integer", "format": "int32"}}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sum",
+            "content": {
+              "application/json": {"schema": {"type": "integer", "format": "int32"}}
+            }
+          }
+        }
+      }
+    },
+    "/ping": {"get": {"operationId": "ping"}}
+  },
+  "components": {
+    "schemas": {
+      "Alias": {"$ref": "#/components/schemas/Note"},
+      "Priority": {"type": "integer", "minimum": 1, "maximum": 5},
+      "Note": {
+        "type": "object",
+        "required": ["lines", "priority"],
+        "properties": {
+          "lines": {"type": "array", "items": {"type": "string"}},
+          "title": {"type": ["string", "null"]},
+          "priority": {"$ref": "#/components/schemas/Priority"},
+          "link": {
+            "anyOf": [
+              {"type": "string", "format": "uri"},
+              {"type": "null"}
+            ]
+          }
+        }
+      }
+    }
+  }
+}
