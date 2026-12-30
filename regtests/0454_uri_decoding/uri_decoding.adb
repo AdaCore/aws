@@ -20,13 +20,17 @@ pragma Ada_2022;
 
 --  Test that the path of a request is decoded only once and that the URI is
 --  the same with HTTP/1 and HTTP/2 (RFC 3986, 2.4 and 3.4). Also test that
---  the client sends the path as given in the URL.
+--  the client sends the path as given in the URL, and uses the full request
+--  target for the Digest authentication (RFC 7616, 3.4).
 
 with Ada.Exceptions;
+with Ada.Strings.Fixed;
+with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 
 with AWS.Client;
 with AWS.Config.Set;
+with AWS.Digest;
 with AWS.Messages;
 with AWS.MIME;
 with AWS.Net.Buffered;
@@ -39,6 +43,7 @@ with AWS.Utils;
 procedure URI_Decoding is
 
    use Ada;
+   use Ada.Strings.Unbounded;
    use Ada.Text_IO;
    use AWS;
 
@@ -52,6 +57,10 @@ procedure URI_Decoding is
 
    procedure Test_Digest (Path : String);
    --  Digest authentication with the path given in the URL
+
+   procedure Test_Digest_Target (Path : String; URI : String := "");
+   --  Check the Digest authentication against the request target as received,
+   --  for Path given in the URL and URI given to the request.
 
    procedure Test_Sent (Host, Path : String; Proxy : Boolean := False);
    --  Output the request target sent by the client for Path given in the URL
@@ -146,6 +155,143 @@ procedure URI_Decoding is
          end;
       end loop;
    end Test_Digest;
+
+   ------------------------
+   -- Test_Digest_Target --
+   ------------------------
+
+   procedure Test_Digest_Target (Path : String; URI : String := "") is
+
+      Listener : Net.Socket_Access := Net.Socket (Security => False);
+
+      function Check (Target, Authorization : String) return String;
+      --  Returns the status of the Authorization header for Target
+
+      -----------
+      -- Check --
+      -----------
+
+      function Check (Target, Authorization : String) return String is
+         Response : constant String :=
+                      AWS.Digest.Create
+                        (Username => "user",
+                         Realm    => "realm",
+                         Password => "pwd",
+                         Nonce    => "abc",
+                         Method   => "GET",
+                         URI      => Target);
+      begin
+         if Strings.Fixed.Index
+           (Authorization, "uri=""" & Target & """") = 0
+         then
+            return "wrong uri " & Authorization;
+         elsif Strings.Fixed.Index
+           (Authorization, "response=""" & Response & """") = 0
+         then
+            return "wrong response " & Authorization;
+         else
+            return "OK";
+         end if;
+      end Check;
+
+   begin
+      Listener.Set_Timeout (10.0);
+      Listener.Bind (0, "127.0.0.1");
+      Listener.Listen;
+
+      declare
+         task Peer;
+         --  Ask for the authentication, then check it
+
+         ----------
+         -- Peer --
+         ----------
+
+         task body Peer is
+            Sock : Net.Socket_Access;
+         begin
+            for Authenticated in Boolean loop
+               Sock := Net.Socket (Security => False);
+               Listener.Accept_Socket (Sock.all);
+               Sock.Set_Timeout (10.0);
+
+               declare
+                  Line   : constant String :=
+                             Net.Buffered.Get_Line (Sock.all);
+                  Target : constant String :=
+                             Line (Line'First + 4 .. Line'Last - 9);
+                  --  Without the method and the HTTP version
+                  Auth   : Unbounded_String;
+               begin
+                  loop
+                     declare
+                        Header : constant String :=
+                                   Net.Buffered.Get_Line (Sock.all);
+                     begin
+                        exit when Header = "";
+
+                        if Utils.Match (Header, "Authorization:") then
+                           Auth := To_Unbounded_String (Header);
+                        end if;
+                     end;
+                  end loop;
+
+                  declare
+                     Content : constant String :=
+                                 (if Authenticated
+                                  then Target & ' '
+                                       & Check (Target, To_String (Auth))
+                                  else "");
+                  begin
+                     if Authenticated then
+                        Net.Buffered.Put_Line (Sock.all, "HTTP/1.1 200 OK");
+                     else
+                        Net.Buffered.Put_Line
+                          (Sock.all, "HTTP/1.1 401 Unauthorized");
+                        Net.Buffered.Put_Line
+                          (Sock.all,
+                           "WWW-Authenticate: Digest realm=""realm"","
+                           & " nonce=""abc""");
+                     end if;
+
+                     Net.Buffered.Put_Line
+                       (Sock.all, "Content-Length:" & Content'Length'Image);
+                     Net.Buffered.Put_Line (Sock.all, "Connection: close");
+                     Net.Buffered.New_Line (Sock.all);
+                     Net.Buffered.Put (Sock.all, Content);
+                     Net.Buffered.Flush (Sock.all);
+                  end;
+               end;
+
+               Net.Buffered.Shutdown (Sock.all);
+               Net.Free (Sock);
+            end loop;
+         exception
+            when E : others =>
+               Put_Line ("Peer " & Exceptions.Exception_Information (E));
+               Net.Free (Sock);
+         end Peer;
+
+         Connection : Client.HTTP_Connection;
+         R          : Response.Data;
+      begin
+         Put_Line
+           ("digest target " & Path & (if URI = "" then "" else " " & URI));
+
+         Client.Create
+           (Connection,
+            "http://127.0.0.1:" & Utils.Image (Listener.Get_Port) & Path,
+            Timeouts => Client.Timeouts (Each => 10.0));
+         Client.Set_WWW_Authentication
+           (Connection, "user", "pwd", Client.Digest);
+         Client.Get (Connection, R, URI);
+         Put_Line (Response.Message_Body (R));
+         Client.Close (Connection);
+      end;
+
+      Listener.Shutdown;
+      Net.Free (Listener);
+   end Test_Digest_Target;
 
    ---------------
    -- Test_Sent --
@@ -277,6 +423,11 @@ begin
    Test_URL ("/moved_abs", Redirection => True);
 
    Test_Digest ("/auth/a%2541%3Fb?q=c");
+
+   Test_Digest_Target ("/a%2Fb");
+   Test_Digest_Target ("/a b?q=c d&r=%2541");
+   Test_Digest_Target ("?q=c");
+   Test_Digest_Target ("", "/a b?q=c d&r=%2541");
 
    --  Request target sent
 

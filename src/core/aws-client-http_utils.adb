@@ -2146,7 +2146,7 @@ package body AWS.Client.HTTP_Utils is
            (Connection,
             Messages.Proxy_Authorization_Token,
             Connection.Auth (Proxy),
-            URI,
+            Request_Target,
             Method);
       end if;
 
@@ -2190,7 +2190,7 @@ package body AWS.Client.HTTP_Utils is
         (Connection,
          Messages.Authorization_Token,
          Connection.Auth (WWW),
-         URI,
+         Request_Target,
          Method);
    end Open_Set_Common_Header;
 
@@ -2965,43 +2965,12 @@ package body AWS.Client.HTTP_Utils is
                Realm : constant String := To_String (Data.Realm);
                QOP   : constant String := To_String (Data.QOP);
 
-               function Get_URI return String;
-               --  Returns the real URI where the request is going to be
-               --  sent. It is either Open_Set_Common_Header.URI parameter
-               --  if it exists (without the HTTP parameters part), or the
-               --  path of the connection's URL. It is encoded as in the
-               --  request line (RFC 2617, 3.2.2.5).
-
                function QOP_Data return String;
                --  Returns string with qop, cnonce and nc parameters
                --  if qop parameter exists in the server auth request,
                --  or empty string if not [RFC 2617 - 3.2.2].
 
                Response : AWS.Digest.Digest_String;
-
-               -------------
-               -- Get_URI --
-               -------------
-
-               function Get_URI return String is
-                  URI_Last : Natural;
-               begin
-                  if URI = "" then
-                     return Encoded_Path (Connection);
-                  else
-                     URI_Last := Strings.Fixed.Index (URI, "?");
-
-                     if URI_Last = 0 then
-                        URI_Last := URI'Last;
-                     else
-                        URI_Last := @ - 1;
-                     end if;
-
-                     return URI (URI'First .. URI_Last);
-                  end if;
-               end Get_URI;
-
-               URI : constant String := Get_URI;
 
                --------------
                -- QOP_Data --

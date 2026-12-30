@@ -64,6 +64,14 @@ HTTP/1.1 uri=[/a%41?b] query=[?q=c%2541] q=[c%41]
 digest /auth/a%2541%3Fb?q=c
 HTTP/1.1 uri=[/auth/a%41?b] query=[?q=c] q=[c]
 HTTP/2 uri=[/auth/a%41?b] query=[?q=c] q=[c]
+digest target /a%2Fb
+/a%2Fb OK
+digest target /a b?q=c d&r=%2541
+/a%20b?q=c%20d&r=%2541 OK
+digest target ?q=c
+/?q=c OK
+digest target  /a b?q=c d&r=%2541
+/a%20b?q=c+d&r=%2541 OK
 sent
 GET / HTTP/1.1
 sent /a%2Fb%2Bc%2541%C3%A9 d+e?q=f g#h

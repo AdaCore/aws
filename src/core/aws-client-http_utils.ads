@@ -108,7 +108,9 @@ package AWS.Client.HTTP_Utils is
       Data       : in out Authentication_Type;
       URI        : String;
       Method     : String);
-   --  Send the authentication header for proxy or for server
+   --  Send the authentication header for proxy or for server. URI is the path
+   --  and the query exactly as sent in the request, it is used for the Digest
+   --  authentication (RFC 7616, 3.4).
 
    procedure Internal_Post
      (Connection   : in out HTTP_Connection;
