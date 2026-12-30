@@ -1140,6 +1140,20 @@ SOAP.Message
 
       \newpage
 
+.. _SOAP.Message.JSON:
+
+SOAP.Message.JSON
+=================
+
+.. index:: SOAP.Message.JSON
+
+.. literalinclude:: ../build/apirefs/soap-message-json.ads
+   :language: ada
+
+.. raw:: latex
+
+      \newpage
+
 .. _SOAP.Message.XML:
 
 SOAP.Message.XML
