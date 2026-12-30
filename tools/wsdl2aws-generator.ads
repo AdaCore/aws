@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2003-2025, AdaCore                     --
+--                     Copyright (C) 2003-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -165,6 +165,23 @@ package WSDL2AWS.Generator is
    procedure Disable_Time_Stamp (O : in out Object);
    --  De not generate time-stamp
 
+   ----------
+   -- REST --
+   ----------
+
+   procedure REST (O : in out Object; Tool_Name, Version : String);
+   --  Generate a REST server instead of a SOAP one, there is no stub in this
+   --  mode. Tool_Name and Version are the ones written into the header of the
+   --  units.
+
+   procedure Set_Route (O : in out Object; Method, Path : String);
+   --  Set the route of the next operation, to be called before New_Procedure.
+   --  This also clears the checks added by the routine below.
+
+   procedure Add_Check (O : in out Object; Condition, Message : String);
+   --  Add a check on the parameters of the next operation. Condition is the
+   --  Ada code which is true for a wrong request, Message is for the client.
+
 private
 
    use Ada.Strings.Unbounded;
@@ -194,6 +211,18 @@ private
       HTTP_Version : HTTP_Protocol := HTTPv1;
       Endpoint     : Unbounded_String;
       Timeouts     : Client.Timeouts_Values := Client.No_Timeout;
+
+      --  REST mode
+
+      REST         : Boolean := False;
+      Tool_Name    : Unbounded_String := To_Unbounded_String ("wsdl2aws");
+      Generator    : Unbounded_String :=
+                       To_Unbounded_String
+                         ("wsdl2aws SOAP Generator v" & Version);
+      Method       : Unbounded_String; -- route of the current operation
+      Path         : Unbounded_String;
+      Check_Conds  : Templates.Tag;    -- checks for the current operation
+      Check_Texts  : Templates.Tag;
 
       Root_S_Trans : Templates.Translate_Set; -- service root package
       Stub_S_Trans : Templates.Translate_Set; -- stub spec

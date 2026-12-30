@@ -1,0 +1,102 @@
+-- valid requests
+Count
+  200 application/json
+  0
+Create {"Item": {"Customer": "J<5C>u00e9r<5C>u00f4me", "Status": "Shipped", "Serial": 18446744073709551615, "Lines": [{"Product": "A", "Quantity": 2}, {"Quantity": 1, "Product": "B"}], "Codes": [1, 2, 3]}}
+  200 application/json
+  1
+Get {"Id": 1}
+  200 application/json
+  {"Customer":"J<C3><A9>r<C3><B4>me","Status":"Shipped","Serial":18446744073709551615,"Lines":[{"Product":"A","Quantity":2},{"Product":"B","Quantity":1}],"Codes":[1,2,3]}
+Count
+  200 application/json
+  1
+Discount {"Rate": 20, "Price": 50}
+  200 application/json
+  40
+Echo {"Item": {"L": -9223372036854775808, "S": -32768, "B": 255, "F": 1.5, "T": true, "C": "x", "D": "2026-02-03"}, "Data": "QVdT"}
+  200 application/json
+  {"L":-9223372036854775808,"S":-32768,"B":255,"F":1.50000000000000E+00,"T":true,"C":"x","D":"2026-02-03"}
+Next {"Status": "Pending", "Other": 1}
+  200 application/json
+  "Shipped"
+-- the same order with SOAP
+ 6 SHIPPED 18446744073709551615 2 3
+ 2
+Get {"Id": 2}
+  200 application/json
+  {"Customer":"SOAP","Status":"Shipped","Serial":18446744073709551615,"Lines":[{"Product":"A","Quantity":2},{"Product":"B","Quantity":1}],"Codes":[1,2,3]}
+Remove {"Id": 1}
+  204
+Reset
+  204
+Count
+  200 application/json
+  0
+-- wrong requests
+Create
+  400 application/problem+json
+Create {"Item":
+  400 application/problem+json
+Create [1]
+  400 application/problem+json
+  {"detail":"a JSON object is expected for parameters","status":400,"title":"Bad Request"}
+Create {"Item": {"Customer": 1}}
+  400 application/problem+json
+  {"detail":"Create.Item.Customer: string expected for type xsd:string","status":400,"title":"Bad Request"}
+Get {}
+  400 application/problem+json
+  {"detail":"Argument named Id not found","status":400,"title":"Bad Request"}
+Get {"Id": "1"}
+  400 application/problem+json
+  {"detail":"Get.Id: integer expected for type n1:Order_Id","status":400,"title":"Bad Request"}
+Get {"Id": 0}
+  400 application/problem+json
+  {"detail":"value out of range","status":400,"title":"Bad Request"}
+Get {"Id": 99999999999}
+  400 application/problem+json
+  {"detail":"Get.Id: invalid value for type n1:Order_Id","status":400,"title":"Bad Request"}
+Discount {"Price": -1, "Rate": 1}
+  400 application/problem+json
+  {"detail":"Price: must be at least 0","status":400,"title":"Bad Request"}
+Discount {"Price": 1, "Rate": 101}
+  400 application/problem+json
+  {"detail":"value out of range","status":400,"title":"Bad Request"}
+Next {"Status": "Lost"}
+  400 application/problem+json
+  {"detail":"value out of range","status":400,"title":"Bad Request"}
+Get Id=1
+  415 application/problem+json
+  {"detail":"The body must be of type application/json","status":415,"title":"Unsupported Media Type"}
+Unknown {}
+  404 application/problem+json
+  {"status":404,"title":"Not Found"}
+GET
+  405 application/problem+json
+  {"status":405,"title":"Method Not Allowed"}
+-- errors in the service
+Get {"Id": 5}
+  500 application/problem+json
+  {"status":500,"title":"Internal Server Error"}
+Next {"Status": "Delivered"}
+  500 application/problem+json
+  {"status":500,"title":"Internal Server Error"}
+-- without Ada spec
+move {"From": {"X": 1, "Y": 2.5}, "To": {"X": 3, "Y": 4}, "Count": 2}
+  200 application/json
+  {"X":7.00000E+00,"Y":6.50000E+00}
+move {"From": {"X": 1, "Y": 2.5}, "To": {"X": 3, "Y": 4}, "Count": 0}
+  400 application/problem+json
+  {"detail":"Count: must be at least 1","status":400,"title":"Bad Request"}
+move {"From": {"X": 1, "Y": 2.5}, "To": {"X": 3, "Y": 4}, "Count": 10}
+  400 application/problem+json
+  {"detail":"Count: must be less than 10","status":400,"title":"Bad Request"}
+sum {"Items": [{"X": 1, "Y": 2.5}, {"X": 2, "Y": 3}]}
+  200 application/json
+  {"X":3.00000E+00,"Y":5.50000E+00}
+sum {"Items": [{"X": 1, "Y": 2.5}]}
+  400 application/problem+json
+  {"detail":"Items: must have 2 items","status":400,"title":"Bad Request"}
+GET
+  200 application/json
+  {"X":1,"Y":2}

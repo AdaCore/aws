@@ -1,0 +1,73 @@
+@@--  Callback for a REST server
+@@--
+--  @_GENERATOR_@
+--
+--  AWS @_AWS_VERSION_@ - SOAP @_SOAP_VERSION_@
+--  This file was generated on @_NOW_@
+--  Template file s-rest-cb.tadb
+--
+--  $ @_TOOL_NAME_@ @_OPTIONS_@
+
+pragma Ada_2022;
+pragma Warnings (Off);
+pragma Style_Checks (Off);
+
+with AWS.Dispatchers;
+with AWS.Services.Dispatchers.Route;
+pragma Elaborate_All (AWS.Services.Dispatchers.Route);
+
+@@TABLE@@
+with @_WITHED_UNITS_@;
+@@END_TABLE@@
+
+@@TABLE@@
+with @_USER_UNITS_@;
+@@END_TABLE@@
+
+package body @_UNIT_NAME_@.CB is
+
+@@TABLE@@
+   use Standard.@_USER_UNITS_@;
+@@END_TABLE@@
+
+   Routes : Handler;
+   --  The routes used by REST_CB
+
+@@TABLE@@
+   function @_PROC_@_REST is
+     new @_CB_UNIT_@.Server.@_FORMATTED_PROC_@_REST
+       (@_PROC_SPEC_@.@_PROC_@);
+
+@@END_TABLE@@
+   --
+   -- Register
+   --
+
+   procedure Register (Dispatcher : in out Handler) is
+   begin
+@@TABLE@@
+      Dispatcher.Register
+        (Method    => "@_METHOD_@",
+         Path      => "@_PATH_@",
+         Action    => @_PROC_@_REST'Access,
+@@IF@@ @_HAS_INPUT_@
+         Body_Type => "application/json");
+@@ELSE@@
+         Body_Type => "");
+@@END_IF@@
+@@END_TABLE@@
+   end Register;
+
+   --
+   -- REST_CB
+   --
+
+   function REST_CB (Request : AWS.Status.Data) return AWS.Response.Data is
+   begin
+      return AWS.Dispatchers.Dispatch
+        (AWS.Dispatchers.Handler'Class (Routes), Request);
+   end REST_CB;
+
+begin
+   Register (Routes);
+end @_UNIT_NAME_@.CB;

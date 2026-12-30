@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2003-2025, AdaCore                     --
+--                     Copyright (C) 2003-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -37,6 +37,8 @@ package body Skel is
 
    Template_Skel_Ads : constant String := "s-skel.tads";
    Template_Skel_Adb : constant String := "s-skel.tadb";
+   Template_REST_Ads : constant String := "s-rest-skel.tads";
+   Template_REST_Adb : constant String := "s-rest-skel.tadb";
 
    -----------------
    -- End_Service --
@@ -50,8 +52,14 @@ package body Skel is
                   Characters.Handling.To_Lower (Format_Name (O, Name, True))
                   & "-server";
    begin
-      Generate (O, LL_Name & ".ads", Template_Skel_Ads, O.Skel_S_Trans);
-      Generate (O, LL_Name & ".adb", Template_Skel_Adb, O.Skel_B_Trans);
+      Generate
+        (O, LL_Name & ".ads",
+         (if O.REST then Template_REST_Ads else Template_Skel_Ads),
+         O.Skel_S_Trans);
+      Generate
+        (O, LL_Name & ".adb",
+         (if O.REST then Template_REST_Adb else Template_Skel_Adb),
+         O.Skel_B_Trans);
    end End_Service;
 
    -------------------
@@ -142,6 +150,13 @@ package body Skel is
       end if;
 
       Add_TagV (O.Skel_B_Trans, "CB_PARAMETER_NAME", CB_Parameter_Name);
+
+      if O.REST then
+         Add_TagV (O.Skel_B_Trans, "CHECK_CONDITION", O.Check_Conds);
+         Add_TagV (O.Skel_B_Trans, "CHECK_MESSAGE", O.Check_Texts);
+         Add_TagV (O.Skel_S_Trans, "METHOD", To_String (O.Method));
+         Add_TagV (O.Skel_S_Trans, "PATH", To_String (O.Path));
+      end if;
    end New_Procedure;
 
    -------------------

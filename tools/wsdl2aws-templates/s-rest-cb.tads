@@ -1,0 +1,31 @@
+@@--  Callback for a REST server
+@@--
+--  @_GENERATOR_@
+--
+--  AWS @_AWS_VERSION_@ - SOAP @_SOAP_VERSION_@
+--  This file was generated on @_NOW_@
+--  Template file s-rest-cb.tads
+--
+--  $ @_TOOL_NAME_@ @_OPTIONS_@
+
+pragma Ada_2022;
+pragma Warnings (Off);
+pragma Style_Checks (Off);
+
+with AWS.Response;
+with AWS.Services.Dispatchers.Route;
+with AWS.Status;
+
+package @_UNIT_NAME_@.CB is
+
+   subtype Handler is AWS.Services.Dispatchers.Route.Handler;
+
+   procedure Register (Dispatcher : in out Handler);
+   --  Register the routes of all the operations
+
+   function REST_CB (Request : AWS.Status.Data) return AWS.Response.Data;
+   --  A callback for all the operations. It can be given as HTTP callback to
+   --  SOAP.Dispatchers.Callback.Create to have REST and SOAP services on the
+   --  same server.
+
+end @_UNIT_NAME_@.CB;

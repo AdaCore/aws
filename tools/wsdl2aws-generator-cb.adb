@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2003-2025, AdaCore                     --
+--                     Copyright (C) 2003-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -33,6 +33,9 @@ package body CB is
    Template_CB_Ads : constant String := "s-skel-cb.tads";
    Template_CB_Adb : constant String := "s-skel-cb.tadb";
 
+   Template_REST_Ads : constant String := "s-rest-cb.tads";
+   Template_REST_Adb : constant String := "s-rest-cb.tadb";
+
    -----------------
    -- End_Service --
    -----------------
@@ -56,12 +59,12 @@ package body CB is
       Generate
         (O,
          LL_Name & ".ads",
-         Template_CB_Ads,
+         (if O.REST then Template_REST_Ads else Template_CB_Ads),
          O.CB_S_Trans);
       Generate
         (O,
          LL_Name & ".adb",
-         Template_CB_Adb,
+         (if O.REST then Template_REST_Adb else Template_CB_Adb),
          O.CB_B_Trans);
    end End_Service;
 
@@ -81,7 +84,9 @@ package body CB is
       Fault         : WSDL.Parameters.P_Set)
    is
       pragma Unreferenced (Wrapper_Name, Namespace, Documentation);
-      pragma Unreferenced (Input, Output, Fault);
+      pragma Unreferenced (Output, Fault);
+
+      use type WSDL.Parameters.P_Set;
 
       L_Proc : constant String := Format_Name (O, Proc);
    begin
@@ -92,6 +97,12 @@ package body CB is
       Add_TagV (O.CB_B_Trans, "PROC_SPEC", Procs_Spec (O));
       Add_TagV (O.CB_B_Trans, "CB_UNIT", To_String (O.Unit));
       Add_TagV (O.CB_B_Trans, "PREFIX", To_String (O.Prefix));
+
+      if O.REST then
+         Add_TagV (O.CB_B_Trans, "METHOD", To_String (O.Method));
+         Add_TagV (O.CB_B_Trans, "PATH", To_String (O.Path));
+         Add_TagV (O.CB_B_Trans, "HAS_INPUT", Input /= null);
+      end if;
    end New_Procedure;
 
    -------------------

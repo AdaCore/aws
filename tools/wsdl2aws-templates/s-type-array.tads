@@ -1,12 +1,12 @@
 @@--  Spec to support SOAP array types
 @@--
---  wsdl2aws SOAP Generator v@_WSDL2AWS_VERSION_@
+--  @_GENERATOR_@
 --
 --  AWS @_AWS_VERSION_@ - SOAP @_SOAP_VERSION_@
 --  This file was generated on @_NOW_@
 --  Template file s-type-array.tads
 --
---  $ wsdl2aws @_OPTIONS_@
+--  $ @_TOOL_NAME_@ @_OPTIONS_@
 
 pragma Ada_2022;
 pragma Warnings (Off);

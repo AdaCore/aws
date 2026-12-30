@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2003-2025, AdaCore                     --
+--                     Copyright (C) 2003-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -78,6 +78,7 @@ package body WSDL2AWS.Generator is
 
    Template_Stub_Types_Ads : constant String := "s-stub-types.tads";
    Template_Main_Adb       : constant String := "s-main.tadb";
+   Template_REST_Main_Adb  : constant String := "s-rest-main.tadb";
    Template_Root_Ads       : constant String := "s-root.tads";
    Template_NS_Pkg_Ads     : constant String := "s-name-space-pkg.tads";
 
@@ -304,6 +305,16 @@ package body WSDL2AWS.Generator is
    begin
       O.Ada_Style := True;
    end Ada_Style;
+
+   ---------------
+   -- Add_Check --
+   ---------------
+
+   procedure Add_Check (O : in out Object; Condition, Message : String) is
+   begin
+      O.Check_Conds := O.Check_Conds & Condition;
+      O.Check_Texts := O.Check_Texts & Message;
+   end Add_Check;
 
    --------------
    -- Add_TagV --
@@ -555,6 +566,8 @@ package body WSDL2AWS.Generator is
         & Templates.Assoc ("SOAP_VERSION", SOAP.Version)
         & Templates.Assoc ("OPTIONS", To_String (O.Options))
         & Templates.Assoc ("WSDL2AWS_VERSION", WSDL2AWS.Version)
+        & Templates.Assoc ("GENERATOR", O.Generator)
+        & Templates.Assoc ("TOOL_NAME", O.Tool_Name)
         & Templates.Assoc
             ("HTTP_VERSION", HTTP_Protocol'Image (O.HTTP_Version))
         & Templates.Assoc ("HTTP_PROXY", O.Proxy)
@@ -3061,6 +3074,19 @@ package body WSDL2AWS.Generator is
       O.Quiet := True;
    end Quiet;
 
+   ----------
+   -- REST --
+   ----------
+
+   procedure REST (O : in out Object; Tool_Name, Version : String) is
+   begin
+      O.REST      := True;
+      O.Gen_Stub  := False;
+      O.Tool_Name := To_Unbounded_String (Tool_Name);
+      O.Generator :=
+        To_Unbounded_String (Tool_Name & " REST Generator v" & Version);
+   end REST;
+
    -----------------
    -- Result_Type --
    -----------------
@@ -3104,6 +3130,19 @@ package body WSDL2AWS.Generator is
       O.P_User := To_Unbounded_String (User);
       O.P_Pwd  := To_Unbounded_String (Password);
    end Set_Proxy;
+
+   ---------------
+   -- Set_Route --
+   ---------------
+
+   procedure Set_Route (O : in out Object; Method, Path : String) is
+   begin
+      O.Method := To_Unbounded_String (Method);
+      O.Path   := To_Unbounded_String (Path);
+
+      Templates.Clear (O.Check_Conds);
+      Templates.Clear (O.Check_Texts);
+   end Set_Route;
 
    ------------------
    -- Set_Timeouts --
@@ -3167,7 +3206,10 @@ package body WSDL2AWS.Generator is
            & Templates.Assoc ("SOAP_SERVICE", U_Name)
            & Templates.Assoc ("UNIT_NAME", To_Unit_Name (Filename));
 
-         Generate (O, L_Filename & ".adb", Template_Main_Adb, T);
+         Generate
+           (O, L_Filename & ".adb",
+            (if O.REST then Template_REST_Main_Adb else Template_Main_Adb),
+            T);
       end Generate_Main;
 
       -------------------

@@ -1,0 +1,93 @@
+* valid
+* not JSON
+  Error: doc.json is not a valid JSON document
+* text after
+  Error: doc.json is not a valid JSON document
+* duplicate
+  Error: #: duplicate field openapi
+* array
+  Error: doc.json is not an OpenAPI 3.1 document
+* version
+  Error: doc.json is not an OpenAPI 3.1 document
+* no path
+  Error: no path found in doc.json
+* wrong paths
+  Error: #/paths: object expected
+* title
+  Error: '1_service' cannot be used as service name, consider using option -s
+* server variable
+  Error: #/servers: variables in a server URL not supported
+* path
+  Error: #/paths/get: a path must start with a slash
+* path item
+  Error: #/paths/~1get: object expected
+* shared parameters
+  Error: #/paths/~1get/parameters: not supported
+* no operationId
+  Error: #/paths/~1get/post: operationId must be an Ada identifier
+* operationId
+  Error: #/paths/~1get/post: operationId must be an Ada identifier
+* parameters
+  Error: #/paths/~1get/post/parameters: parameters not supported
+* body reference
+  Error: #/paths/~1get/post/requestBody: reference to a request body not supported
+* optional body
+  warning: #/paths/~1get/post/requestBody: the body is required by the generated code
+* body type
+  Error: #/paths/~1get/post/requestBody/content: application/json expected
+* body
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema: an object is expected for the body
+* no response
+  Error: #/paths/~1get/post/responses: no successful response
+* responses
+  Error: #/paths/~1get/post/responses: more than one successful response not supported
+* status
+  Error: #/paths/~1get/post/responses/201: only 200 and 204 are supported for a successful response
+* no content
+  Error: #/paths/~1get/post/responses/200: a content is expected for 200, and only for it
+* response reference
+  Error: #/paths/~1get/post/responses/200: reference to a response not supported
+* optional
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: optional property not supported
+* no type
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: schema without type not supported
+* types
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id/type: more than one type not supported
+* null
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: type null not supported here
+* boolean schema
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: schema not supported, an object is expected
+* oneOf
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: keyword oneOf not supported
+* minimum
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: integer expected for minimum and maximum
+* wrong minimum
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id/minimum: number expected
+* unnamed array
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: schema without name not supported, it must be described in #/components/schemas/
+* unnamed object
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: schema without name not supported, it must be described in #/components/schemas/
+* unnamed enum
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: schema without name not supported, it must be described in #/components/schemas/
+* external
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: only the references #/components/schemas/ are supported
+* unknown
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: schema Id not found
+* additional
+  Error: #/components/schemas/Order: keyword additionalProperties not supported
+* name
+  Error: #/components/schemas/Order/properties/first-name: first-name is not a valid Ada identifier
+* reserved word
+  Error: #/components/schemas/Order/properties/type: type is not a valid Ada identifier
+* recursive
+  Error: #/components/schemas/Order: recursive schema not supported
+* enum
+  Error: #/components/schemas/Order/enum/1: only the values which are Ada identifiers are supported
+* no items
+  Error: #/components/schemas/Order: items expected
+* size
+  Error: #/components/schemas/Order: different minItems and maxItems not supported
+* matrix
+  Error: #/components/schemas/Order/items: array of arrays not supported
+* constraint
+  warning: #/components/schemas/Order/properties/Name: constraints not checked by the generated code, use a named schema

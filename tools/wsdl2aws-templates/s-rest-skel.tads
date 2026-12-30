@@ -1,0 +1,58 @@
+@@--  Skeleton for building a REST server
+@@--
+--  @_GENERATOR_@
+--
+--  AWS @_AWS_VERSION_@ - SOAP @_SOAP_VERSION_@
+--  This file was generated on @_NOW_@
+--  Template file s-rest-skel.tads
+--
+--  $ @_TOOL_NAME_@ @_OPTIONS_@
+
+pragma Ada_2022;
+pragma Warnings (Off);
+pragma Style_Checks (Off);
+
+with Ada.Calendar;
+with AWS.Parameters;
+with AWS.Response;
+with AWS.Status;
+with SOAP.Types;
+
+with @_UNIT_NAME_@.Types;
+
+package @_UNIT_NAME_@.Server is
+
+   use @_UNIT_NAME_@.Types;
+
+   Port : constant := @_SERVER_PORT_@;
+
+   --  The routines below are to be used as callbacks for a
+   --  AWS.Services.Dispatchers.Route dispatcher.
+@@TABLE@@
+
+   generic
+@@IF@@ @_HAS_OUTPUT_@
+      with function @_PROC_@
+@@ELSE@@
+      with procedure @_PROC_@
+@@END_IF@@
+@@INLINE(        \()(;\n         )(\))@@
+@@TABLE'ALIGN_ON(":")'TERSE@@
+         @_PARAMETER_NAME_@ : @_PARAMETER_TYPE_@
+@@END_TABLE@@
+@@END_INLINE@@
+@@IF@@ @_HAS_OUTPUT_@
+         return @_PROC_RETURN_TYPE_@;
+@@ELSE@@
+         ;
+@@END_IF@@
+   function @_PROC_@_REST
+     (Request : AWS.Status.Data;
+      Path    : AWS.Parameters.List) return AWS.Response.Data;
+   --  @_METHOD_@ @_PATH_@
+@@INLINE(   --  )(\n   --  )()@@
+      @_WRAP(70):DOCUMENTATION_@
+@@END_INLINE@@
+@@END_TABLE@@
+
+end @_UNIT_NAME_@.Server;

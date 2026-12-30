@@ -20,6 +20,7 @@ with "aws_lal";
 with "../shared";
 with "aws";
 with "../win32/win32";
+with "gnatcoll_core";
 
 project Tools is
 
@@ -37,10 +38,15 @@ project Tools is
 
          case Shared.XMLAda is
             when "Installed" =>
-               for Main use project'Main & ("wsdl2aws-main.adb");
+               for Main use project'Main &
+                 ("wsdl2aws-main.adb", "openapi2aws-main.adb");
             when "Disabled" =>
                for Locally_Removed_Files use Project'Locally_Removed_Files &
-                 ("wsdl2aws.ads", "wsdl2aws-generator.adb",
+                 ("openapi2aws.ads",
+                  "openapi2aws-json.ads", "openapi2aws-json.adb",
+                  "openapi2aws-main.ads", "openapi2aws-main.adb",
+                  "openapi2aws-parser.ads", "openapi2aws-parser.adb",
+                  "wsdl2aws.ads", "wsdl2aws-generator.adb",
                   "wsdl2aws-generator.ads",  "wsdl2aws-generator-cb.adb",
                   "wsdl2aws-generator-skel.adb", "wsdl2aws-generator-stub.adb",
                   "wsdl2aws-main.adb", "wsdl2aws-wsdl-parameters.adb",
@@ -96,6 +102,7 @@ project Tools is
       for Switches (others) use Shared.Builder'Switches (others);
       for Executable ("ada2openapi-main.adb") use "ada2openapi";
       for Executable ("ada2wsdl-main.adb") use "ada2wsdl";
+      for Executable ("openapi2aws-main.adb") use "openapi2aws";
       for Executable ("wsdl2aws-main.adb") use "wsdl2aws";
    end Builder;
 

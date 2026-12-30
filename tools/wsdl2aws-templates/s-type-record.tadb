@@ -1,12 +1,12 @@
 @@--  Spec to support SOAP record types
 @@--
---  wsdl2aws SOAP Generator v@_WSDL2AWS_VERSION_@
+--  @_GENERATOR_@
 --
 --  AWS @_AWS_VERSION_@ - SOAP @_SOAP_VERSION_@
 --  This file was generated on @_NOW_@
 --  Template file s-type-record.tadb
 --
---  $ wsdl2aws @_OPTIONS_@
+--  $ @_TOOL_NAME_@ @_OPTIONS_@
 @@-----------------------------------------------------------------------
 @@MACRO(REC_FIELD_TO_SOAP)@@
 @@IF@@ @_RF_KIND_@ = K_ARRAY and @_RF_MIN_@ = 0 and @_RF_MAX_@ = 1
