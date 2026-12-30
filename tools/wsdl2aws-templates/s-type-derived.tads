@@ -103,6 +103,13 @@ package @_UNIT_NAME_@ is
       return @_TYPE_NAME_@
       is (@_TYPE_NAME_@ (D));
 @@END_IF@@
+@@IF@@ @_LOWER:BASE_NAME_@ = "unbounded_string"
+
+   function From_String
+     (D : String)
+      return @_TYPE_NAME_@
+      is (From_@_ROUTINE_NAME_@ (To_Unbounded_String (D)));
+@@END_IF@@
 @@ELSE@@
    subtype @_TYPE_NAME_@ is
      @_TYPE_SPEC_@.@_TYPE_REF_@;

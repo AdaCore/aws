@@ -40,6 +40,13 @@
       return @_TYPE_NAME_@
       renames @_UNIT_NAME_@.From_@_REPLACE(.*\.([^.]+)/\1):BASE_NAME_@;
 @@END_IF@@
+@@IF@@ @_LOWER:BASE_NAME_@ = "unbounded_string"
+
+   function From_String
+     (D : String)
+      return @_TYPE_NAME_@
+      renames @_UNIT_NAME_@.From_String;
+@@END_IF@@
 @@IF@@ @_EXIST:ALIAS_ROUTINE_NAME_@
 
    function To_@_ALIAS_ROUTINE_NAME_@_Type

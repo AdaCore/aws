@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2015-2021, AdaCore                     --
+--                     Copyright (C) 2015-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -635,10 +635,19 @@ package body WSDL2AWS.WSDL.Types is
          NS   : SOAP.Name_Space.Object) return String
       is
          use type SOAP.Name_Space.Object;
+         use type SOAP.WSDL.Parameter_Type;
       begin
          if Types.NS (Def.Ref) = SOAP.Name_Space.XSD then
+            --  The type is derived from Unbounded_String for xsd:anyURI, but
+            --  SOAP.Types.AnyURI expects a String.
+
             return SOAP.WSDL.Set_Routine (WSDL.Types.Name (Def.Ref))
-              & " (" & Code & ", "
+              & " ("
+              & (if SOAP.WSDL.To_Type (WSDL.Types.Name (Def.Ref))
+                      = SOAP.WSDL.P_Any_URI
+                 then "To_String (" & Code & ')'
+                 else Code)
+              & ", "
               & Get_Name
               & ", "
               & Get_Type_Name

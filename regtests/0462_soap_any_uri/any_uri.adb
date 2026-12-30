@@ -49,7 +49,8 @@ procedure Any_URI is
 
    function Echo
      (Item : Site_Service.Types.n1_Page_Type;
-      Base : String) return Site_Service.Types.Echo_Result;
+      Base : Site_Service.Types.n1_Base_Type)
+      return Site_Service.Types.Echo_Result;
    --  Return Item with Base added
 
    function HTTP_CB (Request : Status.Data) return Response.Data is
@@ -66,10 +67,11 @@ procedure Any_URI is
 
    function Echo
      (Item : Site_Service.Types.n1_Page_Type;
-      Base : String) return Site_Service.Types.Echo_Result is
+      Base : Site_Service.Types.n1_Base_Type)
+      return Site_Service.Types.Echo_Result is
    begin
       return Result : Site_Service.Types.Echo_Result := Item do
-         Result.See.Append (To_Unbounded_String (Base));
+         Result.See.Append (Site_Service.Types.To_Unbounded_String (Base));
       end return;
    end Echo;
 
@@ -138,7 +140,8 @@ begin
       WS   : Server.HTTP;
       Page : Site_Service.Types.n1_Page_Type :=
                (Name   => To_Unbounded_String ("site"),
-                Where  => To_Unbounded_String (URL),
+                Where  => Site_Service.Types.To_n1_Address_Type
+                            (To_Unbounded_String (URL)),
                 others => <>);
    begin
       Page.See.Append (To_Unbounded_String ("urn:a"));
@@ -155,10 +158,11 @@ begin
          R : constant Site_Service.Types.Echo_Result :=
                Site_Service.Client.Echo
                  (Item     => Page,
-                  Base     => "urn:b",
+                  Base     => Site_Service.Types.From_String ("urn:b"),
                   Endpoint => Server.Status.Local_URL (WS));
       begin
-         Put_Line (To_String (R.Name) & ' ' & To_String (R.Where));
+         Put_Line (To_String (R.Name) & ' ' & To_String
+                     (Site_Service.Types.To_Unbounded_String (R.Where)));
 
          for L of R.See loop
             Put_Line ("  " & To_String (L));
