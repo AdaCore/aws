@@ -22,6 +22,7 @@ with SOAP.Message.Response;
 with SOAP.Message.XML;
 with SOAP.Name_Space;
 with SOAP.Parameters;
+with SOAP.Types.Set;
 with SOAP.Utils;
 
 @@IF@@ @_DEBUG_@
@@ -113,6 +114,9 @@ Connection : AWS.Client.HTTP_Connection
          P_Set := P_Set
            & To_Optional_SOAP_Object (@_IP_DECL_NAME_@, "@_IP_NAME_@");
       end if;
+@@ELSIF@@ @_IP_KIND_@ = K_ARRAY AND @_IP_IS_SET_@
+      P_Set := P_Set
+        & @_SET_TO_SOAP(@_IP_DECL_NAME_@,@_IP_NAME_@,@_IP_NS_NAME_@,@_IP_NS_VALUE_@)_@;
 @@ELSE@@
       P_Set := P_Set
         & To_SOAP_Object (@_IP_DECL_NAME_@, "@_IP_NAME_@");
@@ -185,6 +189,10 @@ Connection : AWS.Client.HTTP_Connection
 @@END_IF@@ @@-- Character
 @@ELSIF@@ @_OP_KIND_@ = K_DERIVED
                           To_@_PROC_@_Result (R_Param);
+@@ELSIF@@ @_OP_KIND_@ = K_ARRAY and @_OP_IS_SET_@
+                          To_@_OP_TYPE_NAME_@_Type
+                            (SOAP.Types.Set.Object'
+                               (SOAP.Parameters.Get (R_Param, "@_OP_NAME_@")));
 @@ELSIF@@ @_OP_KIND_@ = K_ARRAY
                           To_@_OP_TYPE_NAME_@_Type (R_Param);
 @@ELSIF@@ @_OP_KIND_@ = K_ENUMERATION

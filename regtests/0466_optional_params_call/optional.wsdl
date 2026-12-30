@@ -8,6 +8,10 @@
 
    <types>
       <schema>
+         <xs:simpleType name="Code">
+            <xs:restriction base="xs:int"/>
+         </xs:simpleType>
+
          <xs:complexType name="Point">
             <xs:complexContent>
                <xs:element name="x" type="xs:int"/>
@@ -79,6 +83,44 @@
             </xs:complexContent>
          </xs:complexType>
 
+         <xs:complexType name="List_In">
+            <xs:complexContent>
+               <xs:element name="n" type="xs:int"/>
+            </xs:complexContent>
+         </xs:complexType>
+
+         <xs:complexType name="List_Out">
+            <xs:complexContent>
+               <xs:element name="r" type="xs:int" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:complexContent>
+         </xs:complexType>
+
+         <xs:complexType name="Maybe_In">
+            <xs:complexContent>
+               <xs:element name="n" type="xs:int"/>
+            </xs:complexContent>
+         </xs:complexType>
+
+         <xs:complexType name="Maybe_Out">
+            <xs:complexContent>
+               <xs:element name="r" type="xs:int" minOccurs="0"/>
+            </xs:complexContent>
+         </xs:complexType>
+
+         <xs:complexType name="Points_In">
+            <xs:complexContent>
+               <xs:element name="p" type="Point" minOccurs="1" maxOccurs="unbounded"/>
+               <xs:element name="s" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+               <xs:element name="c" type="Code" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:complexContent>
+         </xs:complexType>
+
+         <xs:complexType name="Points_Out">
+            <xs:complexContent>
+               <xs:element name="r" type="Point" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:complexContent>
+         </xs:complexType>
+
          <xs:complexType name="Store_In">
             <xs:complexContent>
                <xs:element name="a" type="xs:int" minOccurs="0"/>
@@ -127,6 +169,30 @@
       <part name="Param" type="Items_Out"/>
    </message>
 
+   <message name="List_Request">
+      <part name="Param" type="List_In"/>
+   </message>
+
+   <message name="List_Response">
+      <part name="Param" type="List_Out"/>
+   </message>
+
+   <message name="Maybe_Request">
+      <part name="Param" type="Maybe_In"/>
+   </message>
+
+   <message name="Maybe_Response">
+      <part name="Param" type="Maybe_Out"/>
+   </message>
+
+   <message name="Points_Request">
+      <part name="Param" type="Points_In"/>
+   </message>
+
+   <message name="Points_Response">
+      <part name="Param" type="Points_Out"/>
+   </message>
+
    <message name="Store_Request">
       <part name="Param" type="Store_In"/>
    </message>
@@ -155,6 +221,21 @@
       <operation name="Items">
          <input message="Items_Request"/>
          <output message="Items_Response"/>
+      </operation>
+
+      <operation name="List">
+         <input message="List_Request"/>
+         <output message="List_Response"/>
+      </operation>
+
+      <operation name="Maybe">
+         <input message="Maybe_Request"/>
+         <output message="Maybe_Response"/>
+      </operation>
+
+      <operation name="Points">
+         <input message="Points_Request"/>
+         <output message="Points_Response"/>
       </operation>
 
       <operation name="Store">
@@ -232,6 +313,54 @@
 
       <operation name="Items">
          <soap:operation soapAction="Items"/>
+         <input>
+            <soap:body
+               encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"
+               namespace="urn:aws:Optional"
+               use="encoded"/>
+         </input>
+         <output>
+            <soap:body
+               encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"
+               namespace="urn:aws:Optional"
+               use="encoded"/>
+         </output>
+      </operation>
+
+      <operation name="List">
+         <soap:operation soapAction="List"/>
+         <input>
+            <soap:body
+               encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"
+               namespace="urn:aws:Optional"
+               use="encoded"/>
+         </input>
+         <output>
+            <soap:body
+               encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"
+               namespace="urn:aws:Optional"
+               use="encoded"/>
+         </output>
+      </operation>
+
+      <operation name="Maybe">
+         <soap:operation soapAction="Maybe"/>
+         <input>
+            <soap:body
+               encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"
+               namespace="urn:aws:Optional"
+               use="encoded"/>
+         </input>
+         <output>
+            <soap:body
+               encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"
+               namespace="urn:aws:Optional"
+               use="encoded"/>
+         </output>
+      </operation>
+
+      <operation name="Points">
+         <soap:operation soapAction="Points"/>
          <input>
             <soap:body
                encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"

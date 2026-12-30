@@ -19,8 +19,10 @@
 pragma Ada_2022;
 
 --  Test that the optional parameters are read before calling the routine of
---  the user, for functions and procedures.
+--  the user, for functions and procedures. Also test the repeated elements
+--  used as parameters or as result.
 
+with Ada.Exceptions;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 
@@ -39,6 +41,7 @@ with Optional.Types;
 
 procedure Optional_Params is
 
+   use Ada.Exceptions;
    use Ada.Strings.Unbounded;
    use Ada.Text_IO;
    use AWS;
@@ -56,6 +59,19 @@ procedure Optional_Params is
 
    function Items (I : Xs_Int_Set_Type; K : Integer) return Integer is
      ([for V of I => V]'Reduce ("+", K));
+
+   function List (N : Integer) return Xs_Int_Set_Type is
+     (if N = 0 then [] else [for K in 1 .. N => 10 * K]);
+
+   function Maybe (N : Integer) return Xs_Int_Set_Type is
+     (if N = 0 then [] else [N]);
+
+   function Points
+     (P : Tns_Point_Set_Type;
+      S : Xs_String_Set_Type;
+      C : Tns_Code_Set_Type) return Tns_Point_Set_Type;
+   --  Returns the points with X and Y exchanged, then the lengths of S and the
+   --  sum of C.
 
    function Rec (P : Tns_Point_Set_Type) return Rec_Result is
      (if P.Is_Empty then (-1, -1) else (P (1).Y, P (1).X));
@@ -75,6 +91,31 @@ procedure Optional_Params is
    function Two (A : Xs_Int_Set_Type) return Two_Result is
      (if A.Is_Empty then (0, 0) else (A (1), 2 * A (1)));
 
+   ------------
+   -- Points --
+   ------------
+
+   function Points
+     (P : Tns_Point_Set_Type;
+      S : Xs_String_Set_Type;
+      C : Tns_Code_Set_Type) return Tns_Point_Set_Type
+   is
+      Result : Tns_Point_Set_Type := [for E of P => (X => E.Y, Y => E.X)];
+   begin
+      for E of S loop
+         Result.Append (Tns_Point_Type'(X => Length (E), Y => 0));
+      end loop;
+
+      if not C.Is_Empty then
+         Result.Append
+           (Tns_Point_Type'
+              (X => 0,
+               Y => [for E of C => Integer (E)]'Reduce ("+", 0)));
+      end if;
+
+      return Result;
+   end Points;
+
    -----------
    -- Store --
    -----------
@@ -87,6 +128,9 @@ procedure Optional_Params is
    end Store;
 
    function Items_CB is new Optional.Server.Items_CB (Items);
+   function List_CB is new Optional.Server.List_CB (List);
+   function Maybe_CB is new Optional.Server.Maybe_CB (Maybe);
+   function Points_CB is new Optional.Server.Points_CB (Points);
    function Rec_CB is new Optional.Server.Rec_CB (Rec);
    function Simple_CB is new Optional.Server.Simple_CB (Simple);
    function Store_CB is new Optional.Server.Store_CB (Store);
@@ -103,6 +147,12 @@ procedure Optional_Params is
       Request    : Status.Data) return Response.Data is
      (if SOAPAction = "Items"
       then Items_CB (SOAPAction, Payload, Request)
+      elsif SOAPAction = "List"
+      then List_CB (SOAPAction, Payload, Request)
+      elsif SOAPAction = "Maybe"
+      then Maybe_CB (SOAPAction, Payload, Request)
+      elsif SOAPAction = "Points"
+      then Points_CB (SOAPAction, Payload, Request)
       elsif SOAPAction = "Rec"
       then Rec_CB (SOAPAction, Payload, Request)
       elsif SOAPAction = "Simple"
@@ -136,6 +186,12 @@ begin
       procedure Put (R : Rec_Result);
       --  Output R
 
+      procedure Put (Name : String; V : Xs_Int_Set_Type);
+      --  Output all the values in V
+
+      procedure Put (V : Tns_Point_Set_Type);
+      --  Output all the points in V
+
       ---------
       -- Put --
       ---------
@@ -143,6 +199,28 @@ begin
       procedure Put (R : Rec_Result) is
       begin
          Put_Line ("rec" & R.X'Image & R.Y'Image);
+      end Put;
+
+      procedure Put (Name : String; V : Xs_Int_Set_Type) is
+      begin
+         Put (Name & " :");
+
+         for E of V loop
+            Put (E'Image);
+         end loop;
+
+         New_Line;
+      end Put;
+
+      procedure Put (V : Tns_Point_Set_Type) is
+      begin
+         Put ("points :");
+
+         for E of V loop
+            Put (" (" & E.X'Image & E.Y'Image & ")");
+         end loop;
+
+         New_Line;
       end Put;
 
    begin
@@ -167,6 +245,31 @@ begin
       Client.Store ([5], URL);
 
       Put_Line ("items" & Client.Items ([], 3, URL)'Image);
+      Put_Line ("items" & Client.Items ([10], 3, URL)'Image);
+      Put_Line ("items" & Client.Items ([10, 20], 3, URL)'Image);
+
+      for N in 0 .. 3 loop
+         Put ("list", Client.List (N, URL));
+      end loop;
+
+      Put ("maybe", Client.Maybe (0, URL));
+      Put ("maybe", Client.Maybe (5, URL));
+
+      Put (Client.Points ([(X => 1, Y => 2)], [], [], URL));
+      Put
+        (Client.Points
+           ([(X => 1, Y => 2), (X => 3, Y => 4)],
+            [To_Unbounded_String ("a<b"), To_Unbounded_String ("")],
+            [5, 6], URL));
+
+      --  At least one point is required
+
+      begin
+         Put (Client.Points ([], [], [], URL));
+      exception
+         when E : SOAP.SOAP_Error =>
+            Put_Line (Exception_Message (E));
+      end;
    end;
 
    Server.Shutdown (WS);

@@ -110,7 +110,24 @@ package body @_UNIT_NAME_@.Server is
          --  Compound helpers
 @@END_IF@@
 @@TABLE'TERSE@@
-@@IF@@ @_IP_KIND_@ = K_ARRAY and @_IP_MIN_@ /= 0
+@@IF@@ @_IP_KIND_@ = K_ARRAY and @_IP_IS_SET_@ and @_IP_MAX_@ /= 1
+@@-- a repeated element, get all the parameters with this name
+         @_IP_DECL_NAME_@_@_IP_TYPE_NAME_@_Array : constant SOAP.Types.SOAP_Array :=
+@@IF@@ @_IP_MIN_@ /= 0
+            (if not SOAP.Parameters.Exist (Params, "@_IP_NAME_@")
+             then raise SOAP.Parameters.Data_Error
+                    with "Argument named @_IP_NAME_@ not found"
+             else SOAP.Types.A
+                    (SOAP.Types.Set.Object'
+                       (SOAP.Parameters.Get (Params, "@_IP_NAME_@")),
+                     "@_IP_NAME_@"));
+@@ELSE@@
+            SOAP.Types.A
+              (SOAP.Types.Set.Object'
+                 (SOAP.Parameters.Get (Params, "@_IP_NAME_@")),
+               "@_IP_NAME_@");
+@@END_IF@@
+@@ELSIF@@ @_IP_KIND_@ = K_ARRAY and @_IP_MIN_@ /= 0
          @_IP_DECL_NAME_@_@_IP_TYPE_NAME_@_Array : constant SOAP.Types.SOAP_Array :=
             SOAP.Parameters.Get (Params, "@_IP_NAME_@");
 @@ELSIF@@ @_IP_KIND_@ = K_ARRAY and @_IP_MAX_@ /= 1

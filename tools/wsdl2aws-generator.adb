@@ -1027,6 +1027,7 @@ package body WSDL2AWS.Generator is
          P_Decl           : Templates.Tag;
          P_Choice_Decl    : Templates.Tag;
          P_Is_Ref         : Templates.Tag;
+         P_Is_Set         : Templates.Tag;
          P_Name           : Templates.Tag;
          P_Kind           : Templates.Tag;
          P_Is_Att         : Templates.Tag;
@@ -1106,12 +1107,14 @@ package body WSDL2AWS.Generator is
                P_Root_Type, P_Root_Type_Kind,
                P_Type_Name, P_Type_Kind, P_Ada_Type, P_Q_Name,
                P_NS_Name, P_NS_Value, P_Elt_NS_Name, P_Elt_NS_Value);
+            P_Is_Set := @ & N.Is_Set;
             N := N.Next;
          end loop;
 
          Add_TagV (O.Stub_B_Trans, "IP_DECL_NAME", P_Decl);
          Add_TagV (O.Stub_B_Trans, "IP_NAME", P_Name);
          Add_TagV (O.Stub_B_Trans, "IP_KIND", P_Kind);
+         Add_TagV (O.Stub_B_Trans, "IP_IS_SET", P_Is_Set);
          Add_TagV (O.Stub_B_Trans, "IP_IS_ATTRIBUTE", P_Is_Att);
          Add_TagV (O.Stub_B_Trans, "IP_MIN", P_Min);
          Add_TagV (O.Stub_B_Trans, "IP_MAX", P_Max);
@@ -1133,6 +1136,7 @@ package body WSDL2AWS.Generator is
          Add_TagV (O.Skel_B_Trans, "IP_IS_REF", P_Is_Ref);
          Add_TagV (O.Skel_B_Trans, "IP_NAME", P_Name);
          Add_TagV (O.Skel_B_Trans, "IP_KIND", P_Kind);
+         Add_TagV (O.Skel_B_Trans, "IP_IS_SET", P_Is_Set);
          Add_TagV (O.Skel_B_Trans, "IP_IS_ATTRIBUTE", P_Is_Att);
          Add_TagV (O.Skel_B_Trans, "IP_MIN", P_Min);
          Add_TagV (O.Skel_B_Trans, "IP_MAX", P_Max);
@@ -1169,6 +1173,7 @@ package body WSDL2AWS.Generator is
          P_Decl           : Templates.Tag;
          P_Choice_Decl    : Templates.Tag;
          P_Is_Ref         : Templates.Tag;
+         P_Is_Set         : Templates.Tag;
          P_Name           : Templates.Tag;
          P_Kind           : Templates.Tag;
          P_Is_Att         : Templates.Tag;
@@ -1277,11 +1282,13 @@ package body WSDL2AWS.Generator is
                P_Type, P_Base_Type, P_Root_Type, P_Root_Type_Kind,
                P_Type_Name, P_Type_Kind, P_Ada_Type, P_Q_Name,
                P_NS_Name, P_NS_Value, P_Elt_NS_Name, P_Elt_NS_Value);
+            P_Is_Set := @ & Output.Is_Set;
          end if;
 
          Add_TagV (O.Skel_B_Trans, "OP_DECL_NAME", P_Decl);
          Add_TagV (O.Skel_B_Trans, "OP_NAME", P_Name);
          Add_TagV (O.Skel_B_Trans, "OP_KIND", P_Kind);
+         Add_TagV (O.Skel_B_Trans, "OP_IS_SET", P_Is_Set);
          Add_TagV (O.Skel_B_Trans, "OP_IS_ATTRIBUTE", P_Is_Att);
          Add_TagV (O.Skel_B_Trans, "OP_MIN", P_Min);
          Add_TagV (O.Skel_B_Trans, "OP_MAX", P_Max);
@@ -1303,6 +1310,7 @@ package body WSDL2AWS.Generator is
          Add_TagV (O.Stub_B_Trans, "OP_IS_REF", P_Is_Ref);
          Add_TagV (O.Stub_B_Trans, "OP_NAME", P_Name);
          Add_TagV (O.Stub_B_Trans, "OP_KIND", P_Kind);
+         Add_TagV (O.Stub_B_Trans, "OP_IS_SET", P_Is_Set);
          Add_TagV (O.Stub_B_Trans, "OP_IS_ATTRIBUTE", P_Is_Att);
          Add_TagV (O.Stub_B_Trans, "OP_MIN", P_Min);
          Add_TagV (O.Stub_B_Trans, "OP_MAX", P_Max);

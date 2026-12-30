@@ -122,6 +122,17 @@ SOAP.Types.@_ADA_TYPE(@_$1_@)_@
 @@END_IF@@
 @@END_MACRO@@
 @@-- ---------------------------------------------------------------------
+@@MACRO(SET_TO_SOAP)@@
+@@-- The items of a repeated element are sent directly, each one named as the
+@@-- element and without an enclosing array.
+@@-- $1: Ada object, $2: element name, $3: name-space name, $4: its value
+@@IF@@ (@_$3_@ = "") or (@_$4_@ = "http://www.w3.org/2001/XMLSchema")
+SOAP_Set'(SOAP.Types.S (To_Object_Set (@_$1_@, SOAP.Name_Space.No_Name_Space), "@_$2_@"))
+@@ELSE@@
+SOAP_Set'(SOAP.Types.S (To_Object_Set (@_$1_@, SOAP.Name_Space.Create ("@_$3_@", "@_$4_@")), "@_$2_@"))
+@@END_IF@@
+@@END_MACRO@@
+@@-- ---------------------------------------------------------------------
 @@MACRO(M_OUT_PARAMS)@@
 @@IF@@ not @_IS_EMPTY:OP_DECL_NAME_@
 R_Params :=
@@ -135,6 +146,8 @@ R_Params :=
 @@END_INLINE@@
 @@ELSIF@@ @_OP_KIND_@ = K_DERIVED
          From_@_OP_Q_NAME_@_To_SOAP_Object (Result, "@_OP_NAME_@")
+@@ELSIF@@ @_OP_KIND_@ = K_ARRAY and @_OP_IS_SET_@
+         @_SET_TO_SOAP(Result,@_OP_NAME_@,@_OP_NS_NAME_@,@_OP_NS_VALUE_@)_@
 @@ELSE@@
          To_SOAP_Object (Result, "@_OP_NAME_@")
 @@END_IF@@
