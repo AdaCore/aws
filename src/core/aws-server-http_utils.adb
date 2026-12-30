@@ -2044,12 +2044,13 @@ package body AWS.Server.HTTP_Utils is
       --  prohibited by reading RFC 2616. Other technologies do offer this
       --  feature so AWS do this as well.
       --
-      --  We always store the decoded URI in the status record.
+      --  The URI is given as received, it is decoded when parsed to be stored
+      --  in the status record and must not be decoded twice (RFC 3986, 2.4).
 
       Status.Set.Request
         (C_Stat,
          Method       => Command (Command'First .. I1 - 1),
-         URI          => AWS.URL.Decode (Command (I1 + 1 .. Path_Last)),
+         URI          => Command (I1 + 1 .. Path_Last),
          HTTP_Version => Command (I2 + 1 .. Command'Last));
 
       Status.Set.Query
@@ -2873,27 +2874,13 @@ package body AWS.Server.HTTP_Utils is
      (Path                   : String;
       Path_Last, Query_First : out Positive)
    is
-      Delimiter : Natural := Fixed.Index (Path, "?");
+      Delimiter : constant Natural := Fixed.Index (Path, "?");
    begin
-      if Delimiter /= 0 then
-         Path_Last   := Delimiter - 1;
-         Query_First := Delimiter + 1;
-         return;
-      end if;
-
-      --  ? Could be encoded %3f
-
-      Delimiter := Fixed.Index (Path, "%3f");
-
-      if Delimiter = 0 then
-         Delimiter := Fixed.Index (Path, "%3F");
-      end if;
-
       if Delimiter = 0 then
          Query_First := Path'Last + 1;
          Path_Last   := Path'Last;
       else
-         Query_First := Delimiter + 3;
+         Query_First := Delimiter + 1;
          Path_Last   := Delimiter - 1;
       end if;
    end Split_Path;

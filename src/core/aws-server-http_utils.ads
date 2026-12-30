@@ -90,7 +90,8 @@ package AWS.Server.HTTP_Utils is
    procedure Split_Path
      (Path                   : String;
       Path_Last, Query_First : out Positive);
-   --  Splits path from query string if exists.
+   --  Splits path from query string if exists. The query starts at the first
+   --  question mark, an encoded one (%3F) is part of the path (RFC 3986, 3.4).
    --  If query part does not exist then Path_Last := Path'Last and
    --  Query_First := Path'Last + 1.
 

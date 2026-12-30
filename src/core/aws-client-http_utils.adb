@@ -1935,9 +1935,10 @@ package body AWS.Client.HTTP_Utils is
       --  Returns "Keep-Alive" is we have a persistent connection and "Close"
       --  otherwise.
 
-      function Encoded_URI (Str : String) return String is
-        (Strings.Fixed.Translate (Str, Strings.Maps.To_Mapping (" ", "+")));
-      --  Returns URI encoded (' ' -> '+')
+      function Encoded_URI (Str : String) return String;
+      --  Returns Str with the spaces encoded, as %20 in the path and as a plus
+      --  sign in the query. A plus sign in the path is not the encoding of a
+      --  space (RFC 3986, 2.1 and 3.3).
 
       -----------------
       -- Add_Missing --
@@ -1956,6 +1957,22 @@ package body AWS.Client.HTTP_Utils is
             end;
          end loop;
       end Add_Missing;
+
+      -----------------
+      -- Encoded_URI --
+      -----------------
+
+      function Encoded_URI (Str : String) return String is
+         Query : constant Natural := Strings.Fixed.Index (Str, "?");
+         Last  : constant Natural :=
+                   (if Query = 0 then Str'Last else Query - 1);
+      begin
+         return AWS.URL.Encode
+                  (Str (Str'First .. Last), Strings.Maps.To_Set (" "))
+           & Strings.Fixed.Translate
+               (Str (Last + 1 .. Str'Last),
+                Strings.Maps.To_Mapping (" ", "+"));
+      end Encoded_URI;
 
       -----------------
       -- Persistence --

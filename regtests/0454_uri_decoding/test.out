@@ -1,0 +1,48 @@
+/%2541
+HTTP/1.1 uri=[/%41] query=[] q=[]
+HTTP/2 uri=[/%41] query=[] q=[]
+/%252e%252e/a
+HTTP/1.1 uri=[/%2e%2e/a] query=[] q=[]
+HTTP/2 uri=[/%2e%2e/a] query=[] q=[]
+/50%25
+HTTP/1.1 uri=[/50%] query=[] q=[]
+HTTP/2 uri=[/50%] query=[] q=[]
+/a+b
+HTTP/1.1 uri=[/a+b] query=[] q=[]
+HTTP/2 uri=[/a+b] query=[] q=[]
+/a%2Bb
+HTTP/1.1 uri=[/a+b] query=[] q=[]
+HTTP/2 uri=[/a+b] query=[] q=[]
+/a%20b
+HTTP/1.1 uri=[/a b] query=[] q=[]
+HTTP/2 uri=[/a b] query=[] q=[]
+/a b?q=c d
+HTTP/1.1 uri=[/a b] query=[?q=c%20d] q=[c d]
+HTTP/2 uri=[/a b] query=[?q=c%20d] q=[c d]
+/a+b?q=c+d%2Be
+HTTP/1.1 uri=[/a+b] query=[?q=c%20d%2Be] q=[c d+e]
+HTTP/2 uri=[/a+b] query=[?q=c%20d%2Be] q=[c d+e]
+/a%3Fb
+HTTP/1.1 uri=[/a?b] query=[] q=[]
+HTTP/2 uri=[/a?b] query=[] q=[]
+/a%3fb
+HTTP/1.1 uri=[/a?b] query=[] q=[]
+HTTP/2 uri=[/a?b] query=[] q=[]
+/a%3Fb?q=c
+HTTP/1.1 uri=[/a?b] query=[?q=c] q=[c]
+HTTP/2 uri=[/a?b] query=[?q=c] q=[c]
+/a%3Fq=b?q=c%3Fd
+HTTP/1.1 uri=[/a?q=b] query=[?q=c%3Fd] q=[c?d]
+HTTP/2 uri=[/a?q=b] query=[?q=c%3Fd] q=[c?d]
+/a%23b?q=c
+HTTP/1.1 uri=[/a#b] query=[?q=c] q=[c]
+HTTP/2 uri=[/a#b] query=[?q=c] q=[c]
+URL /a+b
+HTTP/1.1 uri=[/a+b] query=[] q=[]
+HTTP/2 uri=[/a+b] query=[] q=[]
+URL /a b
+HTTP/1.1 uri=[/a b] query=[] q=[]
+HTTP/2 uri=[/a b] query=[] q=[]
+URL /a%20b?q=c d
+HTTP/1.1 uri=[/a b] query=[?q=c%20d] q=[c d]
+HTTP/2 uri=[/a b] query=[?q=c%20d] q=[c d]
