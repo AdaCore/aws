@@ -36,7 +36,6 @@ with AWS.MIME;
 with AWS.Net.Buffered;
 with AWS.Net.SSL;
 with AWS.Translator;
-with AWS.URL.Set;
 
 package body AWS.Client is
 
@@ -455,19 +454,23 @@ package body AWS.Client is
          then
             declare
                use AWS.URL;
-               Location : AWS.URL.Object :=
-                            AWS.URL.Parse (Response.Location (Result));
-            begin
-               if Host (Location) = "" then
-                  Set.Connection_Data
-                    (Location,
-                     Host (Host_URL),
-                     Port (Host_URL),
-                     Security (Host_URL));
-               end if;
 
+               --  The location is used as received, the URL object has the
+               --  path decoded and it must not be decoded twice (RFC 3986,
+               --  2.4).
+
+               Location : constant String := Response.Location (Result);
+               Base     : constant String :=
+                            (if Host (AWS.URL.Parse (Location)) = ""
+                             then (if Security (Host_URL)
+                                   then "https" else "http")
+                                  & "://"
+                                  & Host (Host_URL, IPv6_Brackets => True)
+                                  & Port_Not_Default (Host_URL)
+                             else "");
+            begin
                return Get
-                 (AWS.URL.URL (Location), User, Pwd,
+                 (Base & Location, User, Pwd,
                   Proxy, Proxy_User, Proxy_Pwd, Timeouts,
                   Data_Range, Follow_Redirection,
                   Headers     => Headers,

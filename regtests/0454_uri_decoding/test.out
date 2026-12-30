@@ -46,3 +46,31 @@ HTTP/2 uri=[/a b] query=[] q=[]
 URL /a%20b?q=c d
 HTTP/1.1 uri=[/a b] query=[?q=c%20d] q=[c d]
 HTTP/2 uri=[/a b] query=[?q=c%20d] q=[c d]
+URL /a%2541
+HTTP/1.1 uri=[/a%41] query=[] q=[]
+HTTP/2 uri=[/a%41] query=[] q=[]
+URL /a%3Fb%23c?q=d%2541
+HTTP/1.1 uri=[/a?b#c] query=[?q=d%2541] q=[d%41]
+HTTP/2 uri=[/a?b#c] query=[?q=d%2541] q=[d%41]
+URL ?q=c
+HTTP/1.1 uri=[/] query=[?q=c] q=[c]
+HTTP/2 uri=[/] query=[?q=c] q=[c]
+URL /moved
+HTTP/1.1 uri=[/a%41?b] query=[?q=c%2541] q=[c%41]
+HTTP/1.1 uri=[/a%41?b] query=[?q=c%2541] q=[c%41]
+URL /moved_abs
+HTTP/1.1 uri=[/a%41?b] query=[?q=c%2541] q=[c%41]
+HTTP/1.1 uri=[/a%41?b] query=[?q=c%2541] q=[c%41]
+digest /auth/a%2541%3Fb?q=c
+HTTP/1.1 uri=[/auth/a%41?b] query=[?q=c] q=[c]
+HTTP/2 uri=[/auth/a%41?b] query=[?q=c] q=[c]
+sent
+GET / HTTP/1.1
+sent /a%2Fb%2Bc%2541%C3%A9 d+e?q=f g#h
+GET /a%2Fb%2Bc%2541%C3%A9%20d+e?q=f%20g HTTP/1.1
+sent ?q=/c
+GET /?q=/c HTTP/1.1
+sent www.host.com:8080/a%2Fb c?q=d#e proxy
+GET http://www.host.com:8080/a%2Fb%20c?q=d HTTP/1.1
+sent user:pwd@www.host.com#e/f proxy
+GET http://www.host.com/ HTTP/1.1

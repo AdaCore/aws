@@ -19,18 +19,22 @@
 pragma Ada_2022;
 
 --  Test that the path of a request is decoded only once and that the URI is
---  the same with HTTP/1 and HTTP/2 (RFC 3986, 2.4 and 3.4)
+--  the same with HTTP/1 and HTTP/2 (RFC 3986, 2.4 and 3.4). Also test that
+--  the client sends the path as given in the URL.
 
 with Ada.Exceptions;
 with Ada.Text_IO;
 
 with AWS.Client;
 with AWS.Config.Set;
+with AWS.Messages;
 with AWS.MIME;
+with AWS.Net.Buffered;
 with AWS.Parameters;
 with AWS.Response;
 with AWS.Server.Status;
 with AWS.Status;
+with AWS.Utils;
 
 procedure URI_Decoding is
 
@@ -46,15 +50,45 @@ procedure URI_Decoding is
    procedure Test (Target : String);
    --  Request Target with HTTP/1 and HTTP/2
 
-   procedure Test_URL (Path : String);
-   --  As above but with the path given in the URL and not as a target
+   procedure Test_Digest (Path : String);
+   --  Digest authentication with the path given in the URL
+
+   procedure Test_Sent (Host, Path : String; Proxy : Boolean := False);
+   --  Output the request target sent by the client for Path given in the URL
+
+   procedure Test_URL (Path : String; Redirection : Boolean := False);
+   --  As Test but with the path given in the URL and not as a target
 
    --------
    -- CB --
    --------
 
    function CB (Request : Status.Data) return Response.Data is
+      use type Messages.Status_Code;
+
+      URI : constant String := Status.URI (Request);
+      SC  : Messages.Status_Code;
    begin
+      if URI = "/moved" then
+         return Response.Moved ("/a%2541%3Fb?q=c%2541");
+
+      elsif URI = "/moved_abs" then
+         return Response.Moved
+           (Server.Status.Local_URL (WS) & "/a%2541%3Fb?q=c%2541");
+
+      elsif Utils.Match (URI, "/auth/") then
+         if Status.Authorization_Name (Request) = "" then
+            return Response.Authenticate ("realm", Response.Digest);
+         end if;
+
+         SC := Status.Check_Digest (Request, "pwd");
+
+         if SC /= Messages.S200 then
+            return Response.Build
+              (MIME.Text_Plain, "digest error " & Messages.Image (SC), SC);
+         end if;
+      end if;
+
       return Response.Build
         (MIME.Text_Plain,
          Status.HTTP_Version (Request)
@@ -87,11 +121,106 @@ procedure URI_Decoding is
       end loop;
    end Test;
 
+   -----------------
+   -- Test_Digest --
+   -----------------
+
+   procedure Test_Digest (Path : String) is
+   begin
+      Put_Line ("digest " & Path);
+
+      for Version in HTTPv1 .. HTTPv2 loop
+         declare
+            Connection : Client.HTTP_Connection;
+            R          : Response.Data;
+         begin
+            Client.Create
+              (Connection, Server.Status.Local_URL (WS) & Path,
+               Timeouts     => Client.Timeouts (Each => 10.0),
+               HTTP_Version => Version);
+            Client.Set_WWW_Authentication
+              (Connection, "user", "pwd", Client.Digest);
+            Client.Get (Connection, R);
+            Put_Line (Response.Message_Body (R));
+            Client.Close (Connection);
+         end;
+      end loop;
+   end Test_Digest;
+
+   ---------------
+   -- Test_Sent --
+   ---------------
+
+   procedure Test_Sent (Host, Path : String; Proxy : Boolean := False) is
+
+      Listener : Net.Socket_Access := Net.Socket (Security => False);
+
+   begin
+      Listener.Set_Timeout (10.0);
+      Listener.Bind (0, "127.0.0.1");
+      Listener.Listen;
+
+      declare
+         Local : constant String :=
+                   "127.0.0.1:" & Utils.Image (Listener.Get_Port);
+
+         task Peer;
+         --  Accept a single request and answer with its request line
+
+         ----------
+         -- Peer --
+         ----------
+
+         task body Peer is
+            Sock : Net.Socket_Access := Net.Socket (Security => False);
+         begin
+            Listener.Accept_Socket (Sock.all);
+            Sock.Set_Timeout (10.0);
+
+            declare
+               Line : constant String := Net.Buffered.Get_Line (Sock.all);
+            begin
+               loop
+                  exit when Net.Buffered.Get_Line (Sock.all) = "";
+               end loop;
+
+               Net.Buffered.Put_Line (Sock.all, "HTTP/1.1 200 OK");
+               Net.Buffered.Put_Line
+                 (Sock.all, "Content-Length:" & Line'Length'Image);
+               Net.Buffered.Put_Line (Sock.all, "Connection: close");
+               Net.Buffered.New_Line (Sock.all);
+               Net.Buffered.Put (Sock.all, Line);
+               Net.Buffered.Flush (Sock.all);
+            end;
+
+            Net.Buffered.Shutdown (Sock.all);
+            Net.Free (Sock);
+         exception
+            when E : others =>
+               Put_Line ("Peer " & Exceptions.Exception_Information (E));
+               Net.Free (Sock);
+         end Peer;
+
+      begin
+         Put_Line ("sent " & Host & Path & (if Proxy then " proxy" else ""));
+         Put_Line
+           (Response.Message_Body
+              (Client.Get
+                 ("http://" & (if Proxy then Host else Local) & Path,
+                  Proxy    =>
+                    (if Proxy then "http://" & Local else Client.No_Data),
+                  Timeouts => Client.Timeouts (Each => 10.0))));
+      end;
+
+      Listener.Shutdown;
+      Net.Free (Listener);
+   end Test_Sent;
+
    --------------
    -- Test_URL --
    --------------
 
-   procedure Test_URL (Path : String) is
+   procedure Test_URL (Path : String; Redirection : Boolean := False) is
    begin
       Put_Line ("URL " & Path);
 
@@ -100,8 +229,9 @@ procedure URI_Decoding is
            (Response.Message_Body
               (Client.Get
                  (Server.Status.Local_URL (WS) & Path,
-                  Timeouts     => Client.Timeouts (Each => 10.0),
-                  HTTP_Version => Version)));
+                  Timeouts           => Client.Timeouts (Each => 10.0),
+                  Follow_Redirection => Redirection,
+                  HTTP_Version       => Version)));
       end loop;
    end Test_URL;
 
@@ -139,6 +269,22 @@ begin
    Test_URL ("/a+b");
    Test_URL ("/a b");
    Test_URL ("/a%20b?q=c d");
+   Test_URL ("/a%2541");
+   Test_URL ("/a%3Fb%23c?q=d%2541");
+   Test_URL ("?q=c");
+
+   Test_URL ("/moved", Redirection => True);
+   Test_URL ("/moved_abs", Redirection => True);
+
+   Test_Digest ("/auth/a%2541%3Fb?q=c");
+
+   --  Request target sent
+
+   Test_Sent ("", "");
+   Test_Sent ("", "/a%2Fb%2Bc%2541%C3%A9 d+e?q=f g#h");
+   Test_Sent ("", "?q=/c");
+   Test_Sent ("www.host.com:8080", "/a%2Fb c?q=d#e", Proxy => True);
+   Test_Sent ("user:pwd@www.host.com", "#e/f", Proxy => True);
 
    Server.Shutdown (WS);
 
