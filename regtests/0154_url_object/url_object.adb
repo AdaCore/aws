@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2007-2024, AdaCore                     --
+--                     Copyright (C) 2007-2026, AdaCore                     --
 --                                                                          --
 --  This is free software;  you can redistribute it  and/or modify it       --
 --  under terms of the  GNU General Public License as published  by the     --
@@ -20,6 +20,7 @@ with Ada.Exceptions;
 with Ada.Environment_Variables;
 with Ada.Text_IO;
 with Ada.Strings.Fixed;
+with Ada.Strings.Maps;
 
 with AWS.Client;
 with AWS.Parameters;
@@ -223,4 +224,10 @@ begin
       Text_IO.Put_Line ("No scheme in relative URI (strict):");
       Test_Relative_Resolution (Base, "http:g",     "http:g");
    end;
+
+   --  Characters which are not in the default encoding set
+
+   Text_IO.New_Line;
+   Text_IO.Put_Line
+     (URL.Encode ("a!*b-~", Strings.Maps.To_Set ("!*-~")));
 end URL_Object;

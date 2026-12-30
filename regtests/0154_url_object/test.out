@@ -88,3 +88,5 @@ g#s/../x             -> http://a/b/c/g#s/../x
 
 No scheme in relative URI (strict):
 http:g               -> http:g
+
+a%21%2Ab%2D%7E

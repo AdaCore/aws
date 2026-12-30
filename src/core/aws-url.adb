@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2024, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -38,8 +38,6 @@ package body AWS.URL is
 
    subtype Escape_Code is String (1 .. 2);
 
-   Not_Escaped : constant Escape_Code := "  ";
-
    function Code (C : Character) return Escape_Code with Inline;
    --  Returns hexadecimal code for character C
 
@@ -66,11 +64,9 @@ package body AWS.URL is
       Result : ASCII_7_Set;
    begin
       for C in Character'Val (0) .. Character'Val (127) loop
-         if Strings.Maps.Is_In (C, Default_Encoding_Set) then
-            Result (C) := Code (C);
-         else
-            Result (C) := Not_Escaped;
-         end if;
+         --  All characters are needed as Encode can be called with any
+         --  Encoding_Set.
+         Result (C) := Code (C);
       end loop;
 
       return Result;
