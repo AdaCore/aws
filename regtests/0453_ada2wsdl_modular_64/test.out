@@ -1,0 +1,40 @@
+V8  255
+V16 65535
+V32 4294967295
+V40 1099511627775
+V64 18446744073709551615
+N64 18446744073709551615
+S64 18446744073709551615
+V   18446744073709551615
+- new type        U8 is unsigned_byte
+- new type        U16 is unsigned_short
+- new type        U32 is unsigned_int
+- new type        U40 is unsigned_long
+- new type        U64 is unsigned_long
+- derived         D64 is new U64
+- new type        Unsigned_Long is unsigned_long
+=========== wsdl
+<xsd:simpleType name="U8">
+<xsd:restriction base="xsd:unsignedByte">
+<xsd:simpleType name="U16">
+<xsd:restriction base="xsd:unsignedShort">
+<xsd:simpleType name="U32">
+<xsd:restriction base="xsd:unsignedInt">
+<xsd:simpleType name="U40">
+<xsd:restriction base="xsd:unsignedLong">
+<xsd:maxInclusive value=" 1099511627775"/>
+<xsd:simpleType name="U64">
+<xsd:restriction base="xsd:unsignedLong">
+<xsd:simpleType name="D64">
+<xsd:restriction base="n1:U64">
+<xsd:complexType name="Rec">
+<xsd:all>
+<xsd:element name="V8" type="n1:U8"/>
+<xsd:element name="V16" type="n1:U16"/>
+<xsd:element name="V32" type="n1:U32"/>
+<xsd:element name="V40" type="n1:U40"/>
+<xsd:element name="V64" type="n1:U64"/>
+<xsd:element name="N64" type="n1:D64"/>
+<xsd:element name="S64" type="xsd:unsignedLong"/>
+<xsd:simpleType name="Unsigned_Long">
+<xsd:restriction base="xsd:unsignedLong">
