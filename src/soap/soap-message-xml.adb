@@ -1703,7 +1703,18 @@ package body SOAP.Message.XML is
                Key_Q  : constant String := Utils.NS (S_xsd) & "@qualified";
                Key_R  : constant String := LQ_Name & "@is_ref";
             begin
-               if S_Type = T_Undefined then
+               if S_Type = T_Undefined
+                 and then SOAP.XML.First_Child (Ref) = null
+                 and then Strings.Fixed.Trim
+                            (SOAP.XML.Text_Node_Value (Ref), Strings.Both)
+                          /= ""
+               then
+                  --  A type which is not in the schema, there is only a text
+                  --  in this node. This is not a record but an enumeration.
+
+                  return Parse_Enumeration (Name, Ref, S_xsd);
+
+               elsif S_Type = T_Undefined then
                   --  Not a known basic type, let's try to parse a
                   --  record object.
 

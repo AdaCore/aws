@@ -28,6 +28,7 @@
 ------------------------------------------------------------------------------
 
 with SOAP.Types.Set;
+with SOAP.Utils;
 
 package body SOAP.Message is
 
@@ -101,6 +102,7 @@ package body SOAP.Message is
       return Unbounded_String
    is
       use type WSDL.Schema.Binding_Style;
+      use type WSDL.Schema.Encoding_Style;
 
       procedure Add_Namespace (NS : SOAP.Name_Space.Object);
       procedure Add_Namespaces (O : Types.Object'Class);
@@ -159,6 +161,22 @@ package body SOAP.Message is
                for E of OS loop
                   Add_Namespaces (E);
                end loop;
+            end;
+
+         elsif Encoding = WSDL.Schema.Encoded then
+            --  The prefix used in xsi:type must be declared, the type can be
+            --  in another name-space than the element.
+
+            declare
+               Prefix : constant String := Utils.NS (XML_Type (O));
+            begin
+               if Prefix /= ""
+                 and then Schema.Contains (Prefix)
+                 and then Schema (Prefix) /= SOAP.Name_Space.XSD_URL
+               then
+                  Add_Namespace
+                    (SOAP.Name_Space.Create (Prefix, Schema (Prefix)));
+               end if;
             end;
          end if;
       end Add_Namespaces;

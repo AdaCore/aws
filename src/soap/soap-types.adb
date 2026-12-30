@@ -2569,9 +2569,7 @@ package body SOAP.Types is
       Append (Result, Tag_Name (O));
 
       if Encoding = WSDL.Schema.Encoded then
-         Append (Result, " type=""");
-         Append (Result, O.Type_Name);
-         Append (Result, '"');
+         Append (Result, xsi_type (To_String (O.Type_Name)));
       end if;
 
       Append (Result, ">");
