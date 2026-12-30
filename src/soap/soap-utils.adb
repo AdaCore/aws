@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2025, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -369,7 +369,7 @@ package body SOAP.Utils is
          exit when Buf_Last = 0;
 
          W := 1;
-         Unicode.CES.Utf8.Read (Buf, W, Ch32);
+         Unicode.CES.Utf8.Read (Buf (1 .. Buf_Last), W, Ch32);
          W := @ - 1;
 
          Buf_Last := @ - W;
@@ -450,7 +450,7 @@ package body SOAP.Utils is
          exit when Buf_Last = 0;
 
          W := 1;
-         Unicode.CES.Utf8.Read (Buf, W, Ch32);
+         Unicode.CES.Utf8.Read (Buf (1 .. Buf_Last), W, Ch32);
          W := @ - 1;
 
          Buf_Last := @ - W;
@@ -468,6 +468,12 @@ package body SOAP.Utils is
 
       Adjust_Result;
       return Result;
+
+   exception
+      when others =>
+         --  Str is not a valid UTF-8 string
+         Free (Result);
+         raise;
    end From_Utf8;
 
    ---------
