@@ -84,6 +84,7 @@ package body SOAP.Message.XML is
       Wrapper_Name : Unbounded_String;
       Parameters   : SOAP.Parameters.List;
       A_State      : Type_State := Void; -- array element type
+      A_Type       : Unbounded_String;   -- array element type name
       NS           : Namespaces;
       Strict       : Boolean    := True;
       Style        : WSDL.Schema.Binding_Style := WSDL.Schema.RPC;
@@ -970,6 +971,7 @@ package body SOAP.Message.XML is
          --  Set state for the enclosing elements
 
          S.A_State := A_Type;
+         S.A_Type  := To_Unbounded_String (Type_Name);
 
          while Field /= null loop
             OS.Append (Parse_Param (Field, LQ_Name, S));
@@ -980,6 +982,7 @@ package body SOAP.Message.XML is
          --  Restore state
 
          S.A_State := LS.A_State;
+         S.A_Type  := LS.A_Type;
 
          A := Types.A (OS, Name, Type_Name);
 
@@ -1597,6 +1600,12 @@ package body SOAP.Message.XML is
 
          if XSI_Type /= null then
             xsd := To_Unbounded_String (Node_Value (XSI_Type));
+
+         elsif S.A_State not in Void .. T_Undefined then
+            --  An array's item without type, this is the one of the array as
+            --  given by soapenc:arrayType (SOAP 1.1, section 5.1).
+
+            xsd := S.A_Type;
          end if;
 
       else

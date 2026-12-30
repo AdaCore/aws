@@ -1,0 +1,22 @@
+== rpc/encoded
+reverse :
+reverse : RED
+reverse : BLUE GREEN RED
+rotate 3 GREEN : BLUE RED
+== rpc/literal
+reverse :
+reverse : RED
+reverse : BLUE GREEN RED
+rotate 3 GREEN : BLUE RED
+== document/literal
+reverse :
+reverse : RED
+reverse : BLUE GREEN RED
+rotate 3 GREEN : BLUE RED
+== items
+n1:Color : n1:Color=Red n1:Color=Blue
+n1:Color type="n1:Color" : n1:Color=Red n1:Color=Blue
+n1:Color xsi:type="n1:Color" : n1:Color=Red n1:Color=Blue
+xsd:int : xsd:int=1 xsd:int=2
+xsd:int xsi:type="xsd:int" : xsd:int=1 xsd:int=2
+xsd:string : xsd:string=a xsd:string=b
