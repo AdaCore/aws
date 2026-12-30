@@ -116,9 +116,6 @@ package body AWS.Net.SSL is
       Inlen  : C.unsigned;
       Arg    : TSSL.Pointer) return C.int with Convention => C;
 
-   type Meth_Func is access function return TSSL.SSL_Method
-     with Convention => C;
-
    protected type TS_SSL is
 
       procedure Set_IO (Socket : in out Socket_Type);
@@ -2353,26 +2350,55 @@ package body AWS.Net.SSL is
 
          use Interfaces.C;
 
-         Methods : constant array (Method) of Meth_Func :=
-                     [TLS            => TSSL.TLS_method'Access,
-                      TLS_Server     => TSSL.TLS_server_method'Access,
-                      TLS_Client     => TSSL.TLS_client_method'Access,
-                      TLSv1          => TSSL.TLSv1_method'Access,
-                      TLSv1_Server   => TSSL.TLSv1_server_method'Access,
-                      TLSv1_Client   => TSSL.TLSv1_client_method'Access,
-                      TLSv1_1        => TSSL.TLSv1_1_method'Access,
-                      TLSv1_1_Server => TSSL.TLSv1_1_server_method'Access,
-                      TLSv1_1_Client => TSSL.TLSv1_1_client_method'Access,
-                      TLSv1_2        => TSSL.TLSv1_2_method'Access,
-                      TLSv1_2_Server => TSSL.TLSv1_2_server_method'Access,
-                      TLSv1_2_Client => TSSL.TLSv1_2_client_method'Access];
+         --  The methods for a single version of the protocol do not exist
+         --  anymore in OpenSSL 4.0. The generic ones are used, and the version
+         --  is set into the context if needed.
+
+         Meth    : constant TSSL.SSL_Method :=
+                     (case Security_Mode is
+                         when TLS | TLSv1 | TLSv1_1 | TLSv1_2 =>
+                           TSSL.TLS_method,
+                         when TLS_Server
+                            | TLSv1_Server | TLSv1_1_Server | TLSv1_2_Server =>
+                           TSSL.TLS_server_method,
+                         when TLS_Client
+                            | TLSv1_Client | TLSv1_1_Client | TLSv1_2_Client =>
+                           TSSL.TLS_client_method);
+
+         Version : constant C.long :=
+                     (case Security_Mode is
+                         when TLS | TLS_Server | TLS_Client =>
+                           0,
+                         when TLSv1 | TLSv1_Server | TLSv1_Client =>
+                           TSSL.TLS1_VERSION,
+                         when TLSv1_1 | TLSv1_1_Server | TLSv1_1_Client =>
+                           TSSL.TLS1_1_VERSION,
+                         when TLSv1_2 | TLSv1_2_Server | TLSv1_2_Client =>
+                           TSSL.TLS1_2_VERSION);
+         --  The only version accepted, or 0 to negotiate it
 
       begin
          --  Initialize context
 
-         Context := TSSL.SSL_CTX_new (Methods (Security_Mode).all);
+         Context := TSSL.SSL_CTX_new (Meth);
 
          Error_If (Context = TSSL.Null_CTX);
+
+         if Version /= 0 then
+            Error_If
+              (TSSL.SSL_CTX_ctrl
+                 (Ctx  => Context,
+                  Cmd  => TSSL.SSL_CTRL_SET_MIN_PROTO_VERSION,
+                  Larg => Version,
+                  Parg => TSSL.Null_Pointer) = 0);
+
+            Error_If
+              (TSSL.SSL_CTX_ctrl
+                 (Ctx  => Context,
+                  Cmd  => TSSL.SSL_CTRL_SET_MAX_PROTO_VERSION,
+                  Larg => Version,
+                  Parg => TSSL.Null_Pointer) = 0);
+         end if;
 
          if not Ticket_Support then
             Error_If

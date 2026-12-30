@@ -1,7 +1,7 @@
 /***************************************************************************
  *                             Ada Web Server                              *
  *                                                                         *
- *                    Copyright (C) 2012-2021, AdaCore                     *
+ *                    Copyright (C) 2012-2026, AdaCore                     *
  *                                                                         *
  * This library is free software; you can redistribute it and/or modify    *
  * it under the terms of the GNU General Public License as published by    *
@@ -27,6 +27,7 @@
 
 /* Wrapper around some OpenSSL macros */
 
+#include <openssl/err.h>
 #include <openssl/x509.h>
 #include <openssl/ssl.h>
 
@@ -138,7 +139,17 @@ const SSL_METHOD * __aws_TLS_client_method(void)
   return TLS_client_method();
 }
 
+void __aws_ERR_remove_state(int pid)
+{
+  /* Not needed since OpenSSL 1.1.0, removed in OpenSSL 4.0 */
+}
+
 #else
+
+void __aws_ERR_remove_state(int pid)
+{
+  ERR_remove_state(pid);
+}
 
 int __aws_SSL_library_init(void)
 {

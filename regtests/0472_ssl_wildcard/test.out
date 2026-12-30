@@ -1,0 +1,12 @@
+Server TLS_SERVER
+exact.test TLS_CLIENT: hello
+a.wild.test TLS_CLIENT: hello
+a.b.wild.test TLS_CLIENT: refused
+wild.test TLS_CLIENT: refused
+foo.part.test TLS_CLIENT: refused
+foo.top TLS_CLIENT: refused
+other.test TLS_CLIENT: refused
+a.wild.test TLSV1_2_CLIENT: hello
+Server TLSV1_2_SERVER
+a.wild.test TLS_CLIENT: hello
+a.wild.test TLSV1_2_CLIENT: hello

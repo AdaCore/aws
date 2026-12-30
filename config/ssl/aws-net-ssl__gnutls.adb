@@ -1346,10 +1346,6 @@ package body AWS.Net.SSL is
       TSSL.gnutls_certificate_set_verify_function
         (cred => Config.CC, func => Verify_Callback'Access);
 
-      TSSL.gnutls_certificate_set_verify_flags
-        (res => Config.CC,
-         flags => TSSL.DO_NOT_ALLOW_WILDCARDS);
-
       if CRL_Filename /= "" then
          Config.CRL_File := C.Strings.New_String (CRL_Filename);
       end if;
