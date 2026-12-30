@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+   <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width">
+      <title>AWS Web Blocks</title>
+      <link rel="stylesheet" href="/demo.css">
+      @@INCLUDE@@ ../../web_elements/javascripts/aws.tjs
+      <script src="/demo.js"></script>
+   </head>
+   <body>
+      @@--  The context id is set explicitly as an inline style is not allowed
+      @@--  by the Content-Security-Policy of this page.
+      <div id="CTX_WB" hidden>@_CTX_WB_@</div>
+
+      <header>
+         <h1>AWS Web Blocks</h1>
+         <p>Each box is a web block: a template and an Ada callback. The
+            actions are described by <code>data-aws-*</code> attributes.</p>
+      </header>
+
+      <main>
+         @_COUNTERS_BLOCK_@
+         @_SEARCH_BLOCK_@
+         @_CONTACT_BLOCK_@
+         @_CITY_BLOCK_@
+         @_TASKS_BLOCK_@
+         @_SORT_BLOCK_@
+         @_WIDGETS_BLOCK_@
+         @_CLOCK_BLOCK_@
+         @_ACTIVITY_BLOCK_@
+      </main>
+   </body>
+</html>

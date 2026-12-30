@@ -1,0 +1,15 @@
+<section>
+<h2>Dependent lists</h2>
+<p class="help">The XML answer updates several elements.</p>
+<p>
+   <select id="country" data-aws-on="change">
+      <option value="">Country...</option>
+      <option value="FR">France</option>
+      <option value="IT">Italy</option>
+      <option value="US">United States</option>
+   </select>
+   <select id="city" disabled></select>
+</p>
+<p id="city_status">Select a country.</p>
+@@INCLUDE@@ source.thtml
+</section>

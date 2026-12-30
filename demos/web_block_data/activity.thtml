@@ -1,0 +1,14 @@
+<section>
+<h2>Activity</h2>
+<p class="help">Each request sends the events <code>aws:before</code>,
+   <code>aws:after</code> and <code>aws:error</code>.</p>
+<p>
+   <button id="slow" data-aws-on="click"
+           data-aws-target="activity_result">Slow request</button>
+   <button id="fail" data-aws-on="click"
+           data-aws-target="activity_result">Failing request</button>
+</p>
+<p id="activity_result"></p>
+<ol id="activity_log"></ol>
+@@INCLUDE@@ source.thtml
+</section>

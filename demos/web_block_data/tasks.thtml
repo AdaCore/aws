@@ -1,0 +1,12 @@
+<section>
+<h2>Tasks</h2>
+<p class="help">The buttons of the new tasks work without any other code.</p>
+<form id="task_add" data-aws-on="submit" data-aws-method="post">
+   <input id="task" type="text" name="task" placeholder="New task">
+   <button type="submit">Add</button>
+</form>
+<ul id="task_list">
+@@INCLUDE@@ task_list.thtml
+</ul>
+@@INCLUDE@@ source.thtml
+</section>

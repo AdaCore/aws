@@ -1,0 +1,15 @@
+<section>
+<h2>Actions on the widgets</h2>
+<p class="help">Each button returns an XML action.</p>
+<form id="widget_form">
+   <input id="widget" type="text" value="some text">
+   <label><input id="widget_check" type="checkbox"> option</label>
+</form>
+<p>
+@@TABLE@@
+   <button id="widget_@_ACTION_@" data-aws-on="click" data-aws-url="/widget"
+           data-aws-params="action=@_ACTION_@">@_ACTION_@</button>
+@@END_TABLE@@
+</p>
+@@INCLUDE@@ source.thtml
+</section>

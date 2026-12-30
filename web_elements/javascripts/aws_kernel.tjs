@@ -1,7 +1,7 @@
 @@----------------------------------------------------------------------------
 @@--                              Ada Web Server
 @@--
-@@--                     Copyright (C) 2007-2012, AdaCore
+@@--                     Copyright (C) 2007-2026, AdaCore
 @@--
 @@--  This library is free software;  you can redistribute it and/or modify
 @@--  it under terms of the  GNU General Public License  as published by the
@@ -21,6 +21,9 @@
 @@--
 @@----------------------------------------------------------------------------
 
+@@--
+@@--  The AWS JavaScript runtime. It has no dependency.
+
 @@SET@@ CTX_WB = "CTX_WB"
 @@--  The context parameter name
 
@@ -30,10 +33,54 @@
 @@---------------------------------------------------------------- AWS
 
 var AWS = {
-   Context   : null,
-   Ajax      : null,
-   WebSocket : null,
-   Tools     : null
+   Context    : null,
+   Ajax       : null,
+   Sortable   : null,
+   WebSocket  : null,
+   Attributes : null,
+   Tools      : null
+}
+
+@@---------------------------------------------------------------- BEHAVIOUR
+
+@@--  The event rules, as used by the BIND_JS and JS_ACTION macros. They are
+@@--  applied when the page is loaded, and each time a part of the page is
+@@--  changed. An application can still load the original behaviour.js before
+@@--  this file.
+
+if (typeof Behaviour == 'undefined') {
+   var Behaviour = {
+      list : [],
+
+      register : function (sheet)
+      {
+         Behaviour.list.push(sheet);
+      },
+
+      start : function ()
+      {
+         Behaviour.addLoadEvent(Behaviour.apply);
+      },
+
+      apply : function ()
+      {
+         for (var h = 0; h < Behaviour.list.length; h++) {
+            for (var selector in Behaviour.list[h]) {
+               var nodes = document.querySelectorAll(selector);
+               for (var i = 0; i < nodes.length; i++) {
+                  Behaviour.list[h][selector](nodes[i]);
+               }
+            }
+         }
+      },
+
+      addLoadEvent : function (func)
+      {
+         window.addEventListener('load', function () { func(); });
+      }
+   };
+
+   Behaviour.start();
 }
 
 @@---------------------------------------------------------------- TOOLS
@@ -45,17 +92,31 @@ AWS.Tools = new function() {
    @@-----------
 
    @@-- --------------------------------
+   @@-- Returns the element given its id, or the element itself
+
+   this.element = function (elm)
+   {
+      return typeof elm == 'string' ? document.getElementById(elm) : elm;
+   }
+
+   @@-- --------------------------------
+   @@-- Set the content (HTML) or the value of an element
+
+   this.setContent = function (elm, content)
+   {
+      if (is_field (elm)) {
+         elm.value = content;
+      } else {
+         elm.innerHTML = content;
+      }
+   }
+
+   @@-- --------------------------------
    @@-- onload event to update CTX_WB
 
    this.addLoadEvent = function (func)
    {
-      var oldonload = window.onload;
-
-      if (typeof window.onload != 'function') {
-         window.onload = func;
-      } else {
-         window.onload = function() { oldonload(); func(); }
-      }
+      window.addEventListener('load', function () { func(); });
    }
 
    @@-- --------------------------------
@@ -63,29 +124,27 @@ AWS.Tools = new function() {
 
    this.report_error = function (request)
    {
-      alert ('There was! an error on this Ajax request.');
+      alert ('There was an error on this Ajax request.');
    }
 
    @@-- Clear select content
 
    this.clearSelect = function (select_id)
    {
-      while ($(select_id).length > 0) {
-         $(select_id).remove(0);
-      }
+      this.element(select_id).options.length = 0;
    }
 
    @@-- Delete a given option from the select
 
    this.delSelectOption = function (select_id, option)
    {
-      var idx = 0;
-      while (idx < $(select_id).length) {
-         if ($(select_id).options[idx].value == option) {
-            $(select_id).remove(idx);
+      var options = this.element(select_id).options;
+
+      for (var idx = 0; idx < options.length; idx++) {
+         if (options[idx].value == option) {
+            options.remove(idx);
             return;
          }
-         idx = idx + 1;
       }
    }
 
@@ -94,15 +153,12 @@ AWS.Tools = new function() {
    this.addToSelect =
       function (select_id, option_value, option_content, option_class)
    {
-      // Create a new option
       var new_option = document.createElement("option");
       new_option.value = option_value;
-      new_option.className = option_class;
-      var content = document.createTextNode(option_content);
-      new_option.appendChild(content);
+      if (option_class) new_option.className = option_class;
+      new_option.appendChild(document.createTextNode(option_content));
 
-      // And add it to select
-      $(select_id).appendChild(new_option);
+      this.element(select_id).appendChild(new_option);
       return new_option;
    }
 
@@ -111,16 +167,16 @@ AWS.Tools = new function() {
    this.selectChangeSelected =
       function (select_id, option, hook_func, hook_param)
    {
-      var idx = 0;
-      while (idx < $(select_id).length) {
-         if ($(select_id).options[idx].value == option) {
-            $(select_id).selectedIndex = idx;
+      var select = this.element(select_id);
+
+      for (var idx = 0; idx < select.options.length; idx++) {
+         if (select.options[idx].value == option) {
+            select.selectedIndex = idx;
             if (hook_func != null && hook_func != "") {
-               hook_func($(select_id).options[idx], hook_param);
+               hook_func(select.options[idx], hook_param);
             }
             return;
          }
-         idx = idx + 1;
       }
    }
 
@@ -140,6 +196,15 @@ AWS.Tools = new function() {
       }
    }
    @@END_IF@@
+
+   @@------------
+   @@-- PRIVATE
+   @@------------
+
+   function is_field (elm)
+   {
+      return elm.tagName == "TEXTAREA" || elm.tagName == "INPUT";
+   }
 }
 
 @@---------------------------------------------------------------- CONTEXT
@@ -151,27 +216,39 @@ AWS.Context = new function() {
    @@-----------
 
    @@-- --------------------------------
+   @@-- Returns true if the URL is a page of this server (same scheme, host
+   @@-- and port). The context id must not be sent to another one.
+
+   this.is_internal = function (href)
+   {
+      if (href.charAt(0) == '#') return false;
+
+      try {
+         var url = new URL(href, document.baseURI);
+         return (url.protocol == 'http:' || url.protocol == 'https:')
+            && url.origin == window.location.origin;
+      } catch (e) {
+         return false;
+      }
+   }
+
+   @@-- --------------------------------
    @@-- Returns the context id
 
    this.get = function ()
    {
       var context = document.getElementById('@_CTX_WB_@');
 
-      if (context == null)
-          return "";
-      else
-          return $(context).innerHTML;
+      return context == null ? "" : context.textContent.trim();
    }
 
    this.set = function (value)
    {
       var context = document.getElementById('@_CTX_WB_@');
 
-      if (context == null)
-          return;
-      else
-          $(context).innerHTML = value;
+      if (context == null) return;
 
+      context.textContent = value;
       this.update();
    }
 
@@ -184,38 +261,31 @@ AWS.Context = new function() {
 
       @@-- anchors
 
-      var anchors = document.getElementsBySelector('a');
+      var anchors = document.getElementsByTagName('a');
 
-      for (k=0; k<anchors.length; k++) {
+      for (k = 0; k < anchors.length; k++) {
          var href = anchors[k].getAttribute('href');
-         if (href != null) {
-            @@--  IE insists on returning the derived absolute URL,
-            @@--  make sure that the ref is on the current page if the
-            @@--  prefix is HTTP.
-            if ((href.indexOf("http:",0) != 0
-                || href.indexOf(window.location.hostname) == 7)
-                && href.indexOf("mailto:",0) != 0
-                && href.indexOf("#",0) != 0) {
 
-                anchors[k].setAttribute('href',
-                                        AWS.Context.href_add_anchor(href));
-            }
+         if (href != null && AWS.Context.is_internal (href)) {
+            anchors[k].setAttribute
+               ('href', AWS.Context.href_add_anchor(href));
          }
       }
 
       @@-- forms
 
-      var forms = document.getElementsBySelector('form');
+      var forms = document.getElementsByTagName('form');
 
-      for (k=0; k<forms.length; k++) {
+      for (k = 0; k < forms.length; k++) {
          var action = forms[k].getAttribute('action');
-         if (action != null) {
-            if (action != ""
-                && action.indexOf("http:",0) != 0
-                && action.indexOf("#", 0) != 0
-                && forms[k].getAttribute('onsubmit') == null) {
-                add_context_to_form (forms[k]);
-            }
+
+         if (action != null
+             && action != ""
+             && action.indexOf("http:", 0) != 0
+             && AWS.Context.is_internal (action)
+             && forms[k].getAttribute('onsubmit') == null)
+         {
+            add_context_to_form (forms[k]);
          }
       }
    }
@@ -245,33 +315,31 @@ AWS.Context = new function() {
 
    this.href_add_anchor = function (href)
    {
-      var href_last = "";       // Contains fragment
+      var fragment = "";
+      var query    = "";
+      var pos      = href.indexOf('#');
 
-      if (href.indexOf('#', 0) != -1) {
-         var splitted_href = href.split('#');
-         href = splitted_href[0];
-         href_last = splitted_href[1];
+      if (pos != -1) {
+         fragment = href.substring(pos);
+         href     = href.substring(0, pos);
       }
 
-      // Remove CTX_WB if exists
+      pos = href.indexOf('?');
 
-      if (href.indexOf("@_CTX_WB_@", 0) != -1) {
-         href = href.split("@_CTX_WB_@")[0];
-         href = href.substr(0, href.length - 1); // Remove & or ?
+      if (pos != -1) {
+         @@--  Keep all the parameters but the context
+
+         var pars = href.substring(pos + 1).split('&');
+         href = href.substring(0, pos);
+
+         for (var k = 0; k < pars.length; k++) {
+            if (pars[k] != "" && pars[k].split('=')[0] != "@_CTX_WB_@") {
+               query = query + pars[k] + '&';
+            }
+         }
       }
 
-      if (href.indexOf('?',0) == -1) {
-          href = href + '?';
-      } else {
-          href = href + '&';
-      }
-
-      href = href + "@_CTX_WB_@=" + this.get();
-
-      if (href_last != "") {
-         href = href + "#" + href_last;
-      }
-      return (href);
+      return href + '?' + query + "@_CTX_WB_@=" + this.get() + fragment;
    }
 
    @@------------
@@ -283,32 +351,24 @@ AWS.Context = new function() {
 
    function add_context_to_form (form)
    {
-      var k = 0;
       var items = form.elements;
-      var found_context = false;
 
-      for (k=0; k<items.length; k++) {
+      for (var k = 0; k < items.length; k++) {
          if (items[k].tagName == "INPUT"
-             && items[k].getAttribute('NAME') == '@_CTX_WB_@') {
-
-            // Update context if needed
-
-            if (items[k].getAttribute('VALUE') != AWS.Context.get()) {
-               items[k].setAttribute ('VALUE', AWS.Context.get());
-            }
-            found_context = true;
+             && items[k].getAttribute('name') == '@_CTX_WB_@')
+         {
+            items[k].setAttribute ('value', AWS.Context.get());
+            return;
          }
       }
 
-      //  Insert new context field
+      @@--  Insert new context field
 
-      if (!found_context) {
-         hi = document.createElement('input');
-         hi.setAttribute('type', 'hidden');
-         hi.setAttribute('name', '@_CTX_WB_@');
-         hi.setAttribute('value', AWS.Context.get());
-         form.appendChild(hi);
-      }
+      var hi = document.createElement('input');
+      hi.setAttribute('type', 'hidden');
+      hi.setAttribute('name', '@_CTX_WB_@');
+      hi.setAttribute('value', AWS.Context.get());
+      form.appendChild(hi);
    }
 }
 
@@ -337,50 +397,187 @@ AWS.Ajax = new function() {
 
    this.replace = function (url, pars, placeholder, oncomplete)
    {
-      var rplaceholder = $(placeholder);
+      var target = AWS.Tools.element(placeholder);
 
-      if (rplaceholder.tagName == "TEXTAREA" ||
-          rplaceholder.tagName == "INPUT")
-         var O_ajax = new Ajax.Request
-             (url,
-              {method:     'get',
-               parameters: AWS.Context.add_ajax(pars),
-               onFailure:  AWS.Tools.report_error,
-               onComplete: function(req)
-               {rplaceholder.value = req.responseText;
-                if (oncomplete != "") oncomplete();}});
-      else
-         var O_ajax = new Ajax.Updater
-             ({success: placeholder},
-              url,
-              {method:    'get',
-              parameters: AWS.Context.add_ajax(pars),
-              onFailure:  AWS.Tools.report_error,
-              onComplete: function(req)
-              {AWS.Ajax.update_framework();
-               if (oncomplete != "") oncomplete();}});
+      if (target.tagName == "TEXTAREA" || target.tagName == "INPUT") {
+         this.get (url, pars, function (req) {
+            target.value = req.responseText;
+            call (oncomplete);
+         });
+
+      } else {
+         this.get (url, pars, function (req) {
+            if (req.ok) target.innerHTML = req.responseText;
+            AWS.Ajax.update_framework();
+            call (oncomplete);
+         });
+      }
+   }
+
+   @@-- --------------------------------
+   @@-- Call url?pars, with the context if the URL is a page of this server,
+   @@-- then oncomplete with the response: attributes responseText and
+   @@-- responseXML. An error is reported to the user, oncomplete is called in
+   @@-- all cases.
+
+   this.get = function (url, pars, oncomplete)
+   {
+      var request = {url: url, method: 'get',
+                     options: {method: 'get', parameters: pars}};
+
+      responders ('onCreate', request);
+
+      if (AWS.Context.is_internal (url)) pars = AWS.Context.add_ajax(pars);
+
+      this.send (url, {pars: pars})
+      .then(function (response) {
+         try {
+            if (!response.ok) AWS.Tools.report_error(response);
+            oncomplete (response);
+         } finally {
+            responders ('onComplete', request, response);
+         }
+      });
+   }
+
+   @@-- --------------------------------
+   @@-- Send a request. Options are:
+   @@--    pars     the encoded parameters
+   @@--    method   get (default) or post
+   @@--    headers  additional headers
+   @@--    signal   to abort the request
+   @@-- Returns a promise which is always fulfilled, with an object having the
+   @@-- attributes: ok, aborted, status, type, context, responseText and
+   @@-- responseXML (null if this is not a valid XML document).
+
+   this.send = function (url, options)
+   {
+      var pars = (options.pars || "").replace(/^\?/, "");
+      var init = {method:  (options.method || "get").toUpperCase(),
+                  headers: {'X-Requested-With': 'XMLHttpRequest',
+                            'Accept': 'text/html, application/xml, '
+                                      + 'text/xml, */*'},
+                  signal:  options.signal};
+
+      for (var name in options.headers || {}) {
+         init.headers[name] = options.headers[name];
+      }
+
+      if (init.method == "POST") {
+         init.headers['Content-Type'] = 'application/x-www-form-urlencoded';
+         init.body = pars;
+      } else if (pars != "") {
+         url = url + (url.indexOf('?') == -1 ? '?' : '&') + pars;
+      }
+
+      var result = {ok: false, aborted: false, status: 0, type: "",
+                    context: null, responseText: "", responseXML: null};
+
+      return fetch (url, init).then(function (response) {
+         result.status  = response.status;
+         result.type    = response.headers.get('Content-Type') || "";
+         result.context = response.headers.get('AWS-Context');
+
+         return response.text().then(function (text) {
+            result.ok           = response.ok;
+            result.responseText = text;
+
+            if (/^[^;]*[\/+]xml\s*(;|$)/i.test(result.type)) {
+               result.responseXML = AWS.Ajax.XML.parse(text);
+            }
+            return result;
+         });
+      }).catch(function (e) {
+         result.aborted = e.name == 'AbortError';
+         return result;
+      });
    }
 
    @@-- --------------------------------
    @@-- Serialize a tag or all fields in a form
 
    this.serialize = function(elm, name) {
-      var param = "";
+      var node = AWS.Tools.element(elm);
 
-      if ($(elm) == null) return "";
-
-      if ($(elm).tagName == "FORM") {
-         param = Form.serialize (elm);
-      } else if ($(elm).tagName == "UL") {
-         param = Sortable.serialize(elm);
-      } else if (name == "" || name == null) {
-         param = elm + "=" + $F(elm);
-      } else {
-         param = name + "=" + $F(elm);
-      }
-      return (param);
+      return node == null ? "" : this.fields (node, name);
    }
 
+   @@-- --------------------------------
+   @@-- Serialize a form, a list or a single field as done by a browser for
+   @@-- a form: an unchecked box is not sent, and there is one parameter for
+   @@-- each value of a multiple select. A form has a single submit button:
+   @@-- submitter if set, the first one otherwise.
+
+   this.fields = function (node, name, submitter)
+   {
+      if (node.tagName == "UL" || node.tagName == "OL") {
+         return AWS.Sortable.serialize(node);
+      } else if (node.tagName != "FORM") {
+         return field (node, name || node.id).join("&");
+      }
+
+      var result = [];
+      var items  = node.elements;
+
+      for (var k = 0; k < items.length; k++) {
+         var item = items[k];
+
+         if (item.name && !item.matches(':disabled')
+             && !/^(file|button|reset|image)$/.test(item.type)
+             && (item.type != 'submit' || (submitter || item) == item))
+         {
+            if (item.type == 'submit') submitter = item;
+            result = result.concat(field (item, item.name));
+         }
+      }
+
+      return result.join("&");
+   }
+
+   @@------------
+   @@-- PRIVATE
+   @@------------
+
+   @@-- --------------------------------
+   @@-- Call the application's Ajax.Responders, if any: they are defined by
+   @@-- aws_compat.tjs, or by Prototype if the application loads it.
+
+   function responders (name, request, response)
+   {
+      if (typeof Ajax != 'undefined' && Ajax.Responders) {
+         Ajax.Responders.dispatch (name, request, response);
+      }
+   }
+
+   function call (oncomplete)
+   {
+      if (typeof oncomplete == 'function') oncomplete ();
+   }
+
+   @@-- --------------------------------
+   @@-- Returns the array of the encoded parameters for the given field
+
+   function field (node, name)
+   {
+      var prefix = encodeURIComponent(name) + "=";
+      var result = [];
+
+      if (node.tagName == "SELECT") {
+         for (var k = 0; k < node.options.length; k++) {
+            if (node.options[k].selected) {
+               result.push(prefix + encodeURIComponent(node.options[k].value));
+            }
+         }
+      } else if ((node.type != 'checkbox' && node.type != 'radio')
+                 || node.checked)
+      {
+         if (node.value != undefined) {
+            result.push(prefix + encodeURIComponent(node.value));
+         }
+      }
+
+      return result;
+   }
 }
 
 AWS.Ajax.XML = new function() {
@@ -391,179 +588,188 @@ AWS.Ajax.XML = new function() {
 
    this.request = function (url, pars, oncomplete)
    {
-      var myAjax = new Ajax.Request
-         (url,
-          {method: 'get',
-           parameters: AWS.Context.add_ajax(pars),
-           onFailure : AWS.Tools.report_error,
-           onComplete : function(req)
-           {AWS.Ajax.XML.handler(req.responseXML);
-            AWS.Ajax.update_framework();
-            if (oncomplete != "") oncomplete();}});
+      AWS.Ajax.get (url, pars, function (req) {
+         AWS.Ajax.XML.handler(req.responseXML);
+         AWS.Ajax.update_framework();
+         if (typeof oncomplete == 'function') oncomplete();
+      });
+   }
+
+   @@-- Returns the XML document for str, null if it is not valid
+
+   this.parse = function (str)
+   {
+      var doc = new DOMParser().parseFromString(str, "application/xml");
+      return doc.getElementsByTagName('parsererror').length == 0 ? doc : null;
    }
 
    @@-- Handle XML responses
 
    this.fromString = function (str)
    {
-      var parser = new DOMParser();
-      var doc = parser.parseFromString(str, "application/xml");
-      AWS.Ajax.XML.handler(doc);
+      AWS.Ajax.XML.handler(AWS.Ajax.XML.parse(str));
    }
 
-   @@-- Handle XML responses
+   @@-- Handle XML responses. An action which fails does not prevent the next
+   @@-- ones to be executed. If sent is the context id of the request, then an
+   @@-- answer with the same one does not change the context of the page, as
+   @@-- it may have been changed by another request in the meantime.
 
-   this.handler = function (xml_actions)
+   this.handler = function (xml_actions, sent)
    {
+      if (xml_actions == null) return;
+
       var response = xml_actions.getElementsByTagName('response');
 
-      var i = 0;
-      for (i = 0; i < response[0].childNodes.length; i++) {
-          var node = response[0].childNodes[i];
-          if (node.nodeName == 'replace') {
-             handler_replace (node);
-          } else if (node.nodeName == 'clear') {
-             handler_clear (node);
-          } else if (node.nodeName == 'select') {
-             handler_select (node);
-          } else if (node.nodeName == 'radio') {
-             handler_radio (node);
-          } else if (node.nodeName == 'check') {
-             handler_check (node);
-          } else if (node.nodeName == 'get') {
-             handler_get (node);
-          } else if (node.nodeName == 'location') {
-             handler_location (node);
-          } else if (node.nodeName == 'refresh') {
-             window.location.reload (true);
-          } else if (node.nodeName == 'create_sortable') {
-             handler_create_sortable (node);
-          } else if (node.nodeName == 'destroy_sortable') {
-             handler_destroy_sortable (node);
-          } else if (node.nodeName == 'apply_style') {
-             handler_apply_style (node);
-          } else if (node.nodeName == 'insert_after') {
-             handler_insert_after (node);
-          } else if (node.nodeName == 'ctx') {
-             handler_ctx (node);
-          } else if (node.nodeName == 'read_only') {
-            handler_read_only (node);
-          } else if (node.nodeName == 'disabled') {
-            handler_disabled (node);
-          } else if (node.nodeName == 'reset') {
-            handler_reset (node);
-          }
+      if (response.length == 0) return;
+
+      for (var i = 0; i < response[0].childNodes.length; i++) {
+         var node   = response[0].childNodes[i];
+         var id     = node.nodeType == 1 ? node.getAttribute('id') : null;
+         var target = id ? document.getElementById(id) : null;
+
+         try {
+            if (node.nodeName == 'ctx') {
+               if (id != sent) handler_ctx (id);
+            } else if (actions.hasOwnProperty(node.nodeName)) {
+               actions[node.nodeName] (node);
+            } else if (target != null
+                       && element_actions.hasOwnProperty(node.nodeName))
+            {
+               element_actions[node.nodeName] (node, target);
+            }
+         } catch (e) {
+            console.error('AWS action ' + node.nodeName, e);
+         }
       }
+   }
+
+   @@------------
+   @@-- PRIVATE
+   @@------------
+
+   @@-- The actions on the whole page
+
+   var actions = {
+      get              : handler_get,
+      location         : handler_location,
+      refresh          : function () { window.location.reload (); },
+      create_sortable  : handler_create_sortable,
+      make_sortable    : handler_create_sortable,
+      destroy_sortable : handler_destroy_sortable
+   };
+
+   @@-- The actions on the element having the given id, ignored if there is no
+   @@-- such element.
+
+   var element_actions = {
+      replace      : handler_replace,
+      clear        : handler_clear,
+      select       : handler_select,
+      radio        : handler_check,
+      check        : handler_check,
+      apply_style  : handler_apply_style,
+      insert_after : handler_insert_after,
+      read_only    : handler_read_only,
+      disabled     : handler_disabled,
+      reset        : function (node, target) { target.reset(); }
+   };
+
+   @@-- Returns the content of a node: the CDATA sections if any, all the text
+   @@-- otherwise.
+
+   function content (node)
+   {
+      var result = null;
+
+      for (var k = 0; k < node.childNodes.length; k++) {
+         if (node.childNodes[k].nodeType == 4) {
+            result = (result || "") + node.childNodes[k].nodeValue;
+         }
+      }
+
+      return result == null ? node.textContent : result;
+   }
+
+   @@-- Returns the ids of the nested list nodes
+
+   function list_ids (node)
+   {
+      var lists = [];
+
+      for (var k = 0; k < node.childNodes.length; k++) {
+         if (node.childNodes[k].nodeName == 'list') {
+            lists.push (node.childNodes[k].getAttribute('id'));
+         }
+      }
+
+      return lists;
    }
 
    @@-- Internal handler, replace current context in Web page
 
-   function handler_ctx (node)
+   function handler_ctx (cid)
    {
-      var cid = node.getAttribute("id");
       AWS.Context.set (cid);
-
       AWS.Ajax.update_framework();
    }
 
    @@-- Replace a node content by an HTML String
 
-   function handler_replace (node)
+   function handler_replace (node, target)
    {
-      var placeholder_id = node.getAttribute("id");
-      var placeholder_content;
-
-      if ($(placeholder_id) == null) return;
-
-      if (node.childNodes.length > 1) {
-         placeholder_content = node.childNodes[1].nodeValue;
-      } else {
-         placeholder_content = node.firstChild.nodeValue;
-      }
-      if ($(placeholder_id).tagName == "TEXTAREA" ||
-          $(placeholder_id).tagName == "INPUT") {
-         $(placeholder_id).value = placeholder_content;
-      } else {
-         $(placeholder_id).innerHTML = placeholder_content;
-      }
-
+      AWS.Tools.setContent (target, content (node));
       AWS.Ajax.update_framework();
    }
 
    @@-- Clear a node
 
-   function handler_clear (node)
+   function handler_clear (node, target)
    {
-      var placeholder_id = node.getAttribute("id");
-      if ($(placeholder_id).tagName == "TEXTAREA" ||
-         $(placeholder_id).tagName == "INPUT") {
-         $(placeholder_id).value = "";
-      } else if ( $(placeholder_id).tagName == "IFRAME") {
-         window.frames[placeholder_id].document.body.innerHTML="";
+      if (target.tagName == "IFRAME") {
+         target.contentWindow.document.body.innerHTML = "";
       } else {
-         $(placeholder_id).innerHTML = "";
+         AWS.Tools.setContent (target, "");
       }
    }
 
    @@-- Action on select : add, delete or select an option, or clear a select
 
-   function handler_select (node)
+   function handler_select (node, target)
    {
-      var select_action = node.getAttribute("action");
-      var select_id     = node.getAttribute("id");
-      if (select_action == "add") {
-         var option_value = node.getAttribute("option_value");
-         var option_content = node.getAttribute("option_content");
-         AWS.Tools.addToSelect (select_id, option_value, option_content);
-      } else if (select_action == "clear") {
-         AWS.Tools.clearSelect (select_id);
-      } else if (select_action == "delete") {
-         var option_value = node.getAttribute("option_value");
-         AWS.Tools.delSelectOption (select_id, option_value);
-      } else if (select_action == "select") {
-         var option_value = node.getAttribute("option_value");
-         AWS.Tools.selectChangeSelected (select_id, option_value);
+      var action = node.getAttribute("action");
+      var value  = node.getAttribute("option_value");
+
+      if (action == "add") {
+         AWS.Tools.addToSelect
+            (target, value, node.getAttribute("option_content"));
+      } else if (action == "clear") {
+         AWS.Tools.clearSelect (target);
+      } else if (action == "delete") {
+         AWS.Tools.delSelectOption (target, value);
+      } else if (action == "select") {
+         AWS.Tools.selectChangeSelected (target, value);
       }
    }
 
    @@-- Action on list : add an element
 
-   function handler_insert_after (node)
+   function handler_insert_after (node, target)
    {
-      var id = node.getAttribute('id');
-      var placeholder_content;
-
-      if (node.childNodes.length > 1) {
-         placeholder_content = node.childNodes[1].nodeValue;
-      } else {
-         placeholder_content = node.firstChild.nodeValue;
-      }
-
-      new Insertion.After (id, placeholder_content);
+      target.insertAdjacentHTML ('afterend', content (node));
       AWS.Ajax.update_framework();
    }
 
-   @@-- Action on radio
+   @@-- Action on radio and check
 
-   function handler_radio (node)
+   function handler_check (node, target)
    {
       var action = node.getAttribute('action');
-      var id     = node.getAttribute('id');
-      if (action == 'select') {
-         $(id).checked = 1;
-      }
-   }
 
-   @@-- Action on check
-
-   function handler_check (node)
-   {
-      var action = node.getAttribute('action');
-      var id     = node.getAttribute('id');
       if (action == 'select') {
-         $(id).checked = 1;
-      } else if (action == 'clear') {
-         $(id).checked = 0;
+         target.checked = true;
+      } else if (action == 'clear' && node.nodeName == 'check') {
+         target.checked = false;
       }
    }
 
@@ -571,27 +777,19 @@ AWS.Ajax.XML = new function() {
 
    function handler_get (node)
    {
-      var url  = node.getAttribute('url');
-      var pars = '';
-      var i    = 0;
+      var pars = [];
 
-      for (i = 0; i < node.childNodes.length; i++) {
+      for (var i = 0; i < node.childNodes.length; i++) {
          var current_node = node.childNodes[i];
          if (current_node.nodeName == 'parameters') {
-            if (pars != '') {
-               pars = pars + '&';
-            }
-            pars = pars + current_node.getAttribute('value');
+            pars.push (current_node.getAttribute('value'));
          } else if (current_node.nodeName == 'field') {
-            if (pars != '') {
-               pars = pars + '&';
-            }
-            var id = current_node.getAttribute('id');
-            pars = pars + AWS.Ajax.serialize (id);
+            pars.push (AWS.Ajax.serialize (current_node.getAttribute('id')));
          }
       }
+
       AWS.Ajax.update_framework(); /* Update behaviour before request url */
-      AWS.Ajax.XML.request (url, pars, '');
+      AWS.Ajax.XML.request (node.getAttribute('url'), pars.join('&'), '');
    }
 
    @@-- Action on location
@@ -602,137 +800,232 @@ AWS.Ajax.XML = new function() {
 
       if (url.indexOf('http',0) == -1
           && url.indexOf('@_CTX_WB_@') == -1
-          && url[0] != '#')
+          && AWS.Context.is_internal (url))
       {
          @@--  pointing inside server and no context
-         if (url.indexOf("?",0) == -1)
-            url = url + '?';
-         else
-            url = url + '&';
-
-         url = url + "@_CTX_WB_@=" + AWS.Context.get();
+         url = AWS.Context.href_add_anchor(url);
       }
 
       /* Redirect to url */
       document.location.href = url;
    }
 
-   @@-- Action on create_sortable
+   @@-- Action on create_sortable, make_sortable
 
    function handler_create_sortable (node)
    {
-      var lists = []; /* Get all list for containment */
-
-      var i = 0;
-
-      for (i = 0; i < node.childNodes.length; i++) {
-         var current_node = node.childNodes[i];
-         if (current_node.nodeName == 'list') {
-            lists.push (current_node.getAttribute('id'));
-         }
-      }
-
-      /* Call Sortable.create for each element */
-
-      for (i = 0; i < node.childNodes.length; i++) {
-         var current_node = node.childNodes[i];
-         if (current_node.nodeName == 'list') {
-            var id = current_node.getAttribute('id');
-
-            /* Add cursor style */
-
-            var elm = document.getElementById (id);
-            elm.style.cursor = 'move';
-
-            /* Create sortable */
-
-            Sortable.create
-               (id, { containment:lists, constraint:false, dropOnEmpty:true });
-         }
-      }
+      AWS.Sortable.create (list_ids (node));
    }
 
    @@-- Action on destroy_sortable
 
    function handler_destroy_sortable (node)
    {
-      var i = 0;
+      var lists = list_ids (node);
 
-      /* Call Sortable.destroy for each element */
-
-      for (i = 0; i < node.childNodes.length; i++) {
-         var current_node = node.childNodes[i];
-         if (current_node.nodeName == 'list') {
-            var list_id = current_node.getAttribute('id');
-
-            /* Revert cursor style */
-
-            var elm = document.getElementById (list_id);
-            elm.style.cursor = 'default';
-
-            /* Destroy sortable */
-            Sortable.destroy (list_id);
-         }
+      for (var i = 0; i < lists.length; i++) {
+         AWS.Sortable.destroy (lists[i]);
       }
    }
 
    @@-- Action on apply_style
 
-   function handler_apply_style (node)
+   function handler_apply_style (node, target)
    {
-      var elm_id = node.getAttribute('id');
-
-      if ($(elm_id) == null) return;
-
-      var i = 0;
-      for (i = 0; i < node.childNodes.length; i++) {
+      for (var i = 0; i < node.childNodes.length; i++) {
          var current_node = node.childNodes[i];
          if (current_node.nodeName == 'attribute') {
-            var id    = current_node.getAttribute('id');
-            var value = current_node.getAttribute('value');
-            $(elm_id).style[id] = value;
+            target.style[current_node.getAttribute('id')] =
+               current_node.getAttribute('value');
          }
       }
    }
 
    @@-- Action on read_only
 
-   function handler_read_only (node)
+   function handler_read_only (node, target)
    {
-      var id = node.getAttribute('id');
       var value = node.getAttribute('value');
 
-      if (value == 'true') {
-         $(id).readOnly = true;
-      } else if (value == 'false') {
-         $(id).readOnly = false;
+      if (value == 'true' || value == 'false') {
+         target.readOnly = value == 'true';
       }
    }
 
    @@-- Action on disabled
 
-   function handler_disabled (node)
+   function handler_disabled (node, target)
    {
-      var id = node.getAttribute('id');
       var value = node.getAttribute('value');
 
-      if (value == 'true') {
-         $(id).disabled = true;
-      } else if (value == 'false') {
-         $(id).disabled = false;
+      if (value == 'true' || value == 'false') {
+         target.disabled = value == 'true';
       }
-   }
-
-   @@-- Action on reset
-
-   function handler_reset (node)
-   {
-      var id = node.getAttribute('id');
-      $(id).reset();
    }
 }
 
-@@---------------------------------------------------------------- TOOLS
+@@---------------------------------------------------------------- SORTABLE
+
+@@--  Lists whose items can be moved with the mouse, a pen or a finger.
+@@--  The event "sort" is sent to the list which has received an item, and to
+@@--  the one it is coming from.
+
+AWS.Sortable = new function() {
+
+   @@-----------
+   @@-- PUBLIC
+   @@-----------
+
+   @@-- --------------------------------
+   @@-- Make the lists sortable (array of ids), an item can be moved from one
+   @@-- of these lists to another.
+
+   this.create = function (ids)
+   {
+      for (var k = 0; k < ids.length; k++) {
+         var list = document.getElementById(ids[k]);
+
+         if (list == null) continue;
+
+         list.style.cursor = 'move';
+
+         if (list.aws_sortable == undefined) {
+            list.addEventListener('pointerdown', start);
+         }
+         list.aws_sortable     = ids;
+         list.style.userSelect = 'none';
+         @@--  Moving a finger must not scroll the page
+         list.style.touchAction = 'none';
+      }
+   }
+
+   this.destroy = function (id)
+   {
+      var list = document.getElementById(id);
+
+      if (list == null) return;
+
+      list.style.cursor = 'default';
+
+      list.removeEventListener('pointerdown', start);
+      list.aws_sortable      = undefined;
+      list.style.userSelect  = '';
+      list.style.touchAction = '';
+   }
+
+   @@-- --------------------------------
+   @@-- Returns the parameters list[]=value for a list with items having the
+   @@-- ids list_value.
+
+   this.serialize = function (list)
+   {
+      list = AWS.Tools.element(list);
+
+      var result = [];
+
+      for (var k = 0; k < list.children.length; k++) {
+         var value = list.children[k].id.match(/^[^_]*_(.*)$/);
+         result.push(encodeURIComponent(list.id) + "[]="
+                     + encodeURIComponent(value ? value[1] : ''));
+      }
+
+      return result.join("&");
+   }
+
+   @@------------
+   @@-- PRIVATE
+   @@------------
+
+   @@-- --------------------------------
+   @@-- Returns the ancestor of node being a child of list, null if none
+
+   function item_of (list, node)
+   {
+      while (node != null && node.parentNode != list) node = node.parentNode;
+      return node;
+   }
+
+   @@-- --------------------------------
+   @@-- An item is about to be moved
+
+   function start (e)
+   {
+      var from  = e.currentTarget;
+      var ids   = from.aws_sortable;
+      var item  = item_of (from, e.target);
+      var next  = item == null ? null : item.nextSibling;
+      var moved = false;
+
+      if (item == null || e.button != 0
+          || e.target.closest('a, button, input, select, textarea'))
+         return;
+
+      function move (m)
+      {
+         if (m.pointerId != e.pointerId) return;
+
+         if (!moved && Math.abs (m.clientX - e.clientX) < 4
+             && Math.abs (m.clientY - e.clientY) < 4)
+            return;
+
+         if (!moved) {
+            moved = true;
+            item.classList.add('aws-moving');
+            item.style.opacity = '0.5';
+         }
+
+         var under = document.elementFromPoint(m.clientX, m.clientY);
+
+         for (var k = 0; under != null && k < ids.length; k++) {
+            var list = document.getElementById(ids[k]);
+
+            if (list == null || !list.contains(under)) continue;
+
+            var other = item_of (list, under);
+
+            if (other == null) {
+               if (list != item.parentNode) list.appendChild(item);
+            } else if (other != item) {
+               var box = other.getBoundingClientRect();
+               list.insertBefore
+                  (item, m.clientY < box.top + box.height / 2
+                           ? other : other.nextSibling);
+            }
+         }
+      }
+
+      function stop (u)
+      {
+         if (u.pointerId != e.pointerId) return;
+
+         document.removeEventListener('pointermove', move);
+         document.removeEventListener('pointerup', stop);
+         document.removeEventListener('pointercancel', stop);
+
+         if (!moved) return;
+
+         item.classList.remove('aws-moving');
+         item.style.opacity = '';
+
+         var to = item.parentNode;
+
+         if (u.type == 'pointercancel') {
+            from.insertBefore(item, next);
+         } else if (to != from || item.nextSibling != next) {
+            to.dispatchEvent(new CustomEvent('sort', {bubbles: true}));
+            if (to != from) {
+               from.dispatchEvent(new CustomEvent('sort', {bubbles: true}));
+            }
+         }
+      }
+
+      document.addEventListener('pointermove', move);
+      document.addEventListener('pointerup', stop);
+      document.addEventListener('pointercancel', stop);
+   }
+}
+
+@@---------------------------------------------------------------- WEBSOCKET
 
 AWS.WebSocket = new function() {
 
@@ -745,15 +1038,16 @@ AWS.WebSocket = new function() {
 
    this.getTransport = function (url)
    {
-      return Try.these(
-        function() {return new WebSocket(url)},
-        function() {return new MozWebSocket(url)}
-      ) || false;
+      try {
+         return new WebSocket(url);
+      } catch (e) {
+         return false;
+      }
    }
 
     this.open = function(url, message_id, status_id)
     {
-        ws = AWS.WebSocket.getTransport(url);
+        var ws = AWS.WebSocket.getTransport(url);
 
         if (ws == false) {
             if (status_id != null) {
@@ -813,6 +1107,238 @@ AWS.WebSocket = new function() {
          var a = document.getElementById(this.aws_status_id);
          a.innerHTML = a.innerHTML + "<br>Error: " + e.data;
       }
+   }
+}
+
+@@---------------------------------------------------------------- ATTRIBUTES
+
+@@--  Handle the elements having the attribute data-aws-on:
+@@--
+@@--  data-aws-on       the event (click, change, input, submit...)
+@@--  data-aws-url      the URL to call, the default is /on<event>$<id>
+@@--  data-aws-method   get (default) or post. A post must be used to change
+@@--                    the context or some data on the server, the posts are
+@@--                    sent one after the other.
+@@--  data-aws-params   a set of parameters to pass to the URL
+@@--  data-aws-fields   the ids of the fields, lists or forms to send. The
+@@--                    default is the element itself for a form or a field.
+@@--  data-aws-delay    time in milliseconds without new event to wait for
+@@--                    before sending the request
+@@--  data-aws-target   the id of the element receiving the answer, not needed
+@@--                    for an XML answer
+@@--
+@@--  The events are handled on the document, so this also works for the
+@@--  elements added to the page later. The context is sent and received with
+@@--  the header AWS-Context. The following events are sent to the element:
+@@--
+@@--  aws:before        before a request, which is not sent if the event is
+@@--                    canceled
+@@--  aws:error         the request has failed, the page is not changed
+@@--  aws:after         the request is terminated, always sent if the request
+@@--                    has been sent
+
+AWS.Attributes = new function() {
+
+   @@-- The handled events, focus and blur do not bubble
+
+   var events   = ['click', 'dblclick', 'change', 'input', 'submit',
+                   'keydown', 'keyup', 'sort'];
+   var captured = ['focus', 'blur'];
+
+   @@-- The pending timer and request of each element
+
+   var timers   = new WeakMap();
+   var requests = new WeakMap();
+
+   @@-- Terminated when all the post requests are
+
+   var posts    = Promise.resolve();
+
+   for (var k = 0; k < events.length; k++) {
+      document.addEventListener(events[k], dispatch);
+   }
+
+   for (var k = 0; k < captured.length; k++) {
+      document.addEventListener(captured[k], dispatch, true);
+   }
+
+   @@-- --------------------------------
+   @@-- Look for the element handling this event
+
+   function dispatch (e)
+   {
+      var elm = e.target;
+
+      if (e.defaultPrevented || elm.nodeType != 1) return;
+
+      if (captured.indexOf(e.type) == -1) {
+         elm = elm.closest('[data-aws-on="' + e.type + '"]');
+      }
+
+      if (elm == null || elm.getAttribute('data-aws-on') != e.type
+          || elm.matches(':disabled')) return;
+
+      if (e.type == 'click') {
+         @@--  Let the browser open a link in a new window
+
+         if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+
+         if (elm.tagName == 'A' || elm.type == 'submit') e.preventDefault();
+
+      } else if (e.type == 'submit') {
+         e.preventDefault();
+      }
+
+      var delay = parseInt(elm.getAttribute('data-aws-delay')) || 0;
+
+      clearTimeout (timers.get(elm));
+
+      if (delay > 0) {
+         timers.set(elm, setTimeout(function () {
+            if (elm.isConnected) send (elm, e.type, e.submitter);
+         }, delay));
+      } else {
+         send (elm, e.type, e.submitter);
+      }
+   }
+
+   @@-- --------------------------------
+   @@-- Returns the encoded parameters to send
+
+   function parameters (elm, submitter)
+   {
+      var pars   = elm.getAttribute('data-aws-params');
+      var ids    = elm.getAttribute('data-aws-fields');
+      var result = pars ? [pars] : [];
+
+      if (ids != null) {
+         ids = ids.split(/[\s,]+/);
+
+         for (var k = 0; k < ids.length; k++) {
+            var node = document.getElementById(ids[k]);
+            var value = node ? AWS.Ajax.fields(node, null, submitter) : "";
+            if (value != "") result.push (value);
+         }
+
+      } else if (/^(FORM|SELECT|TEXTAREA|UL|OL)$/.test(elm.tagName)
+                 || (elm.tagName == 'INPUT'
+                     && !/^(button|submit|reset|image)$/.test(elm.type)))
+      {
+         var value = AWS.Ajax.fields(elm, null, submitter);
+         if (value != "") result.push (value);
+      }
+
+      return result.join('&');
+   }
+
+   @@-- --------------------------------
+   @@-- Send an event to the element, or to the document if the element has been
+   @@-- removed by the answer. Returns false if the event has been canceled.
+
+   function notify (elm, name, detail)
+   {
+      return (elm.isConnected ? elm : document).dispatchEvent
+         (new CustomEvent(name, {bubbles: true, cancelable: true,
+                                 detail: detail}));
+   }
+
+   @@-- --------------------------------
+   @@-- Handle the event. A post can change the context, so it is sent only
+   @@-- when the previous ones are terminated: it must use the context they
+   @@-- have returned. It is not sent if the element has been removed from the
+   @@-- page in the meantime.
+
+   function send (elm, event, submitter)
+   {
+      var pars = parameters (elm, submitter);
+
+      if ((elm.getAttribute('data-aws-method') || "").toLowerCase()
+          != 'post')
+      {
+         request (elm, event, pars);
+      } else {
+         posts = posts.then(function () {
+            if (elm.isConnected) return request (elm, event, pars);
+         }).catch(function (e) { console.error('AWS post', e); });
+      }
+   }
+
+   @@-- --------------------------------
+   @@-- Send the request for this element and handle the answer. Returns a
+   @@-- promise fulfilled when this is done.
+
+   function request (elm, event, pars)
+   {
+      var url     = elm.getAttribute('data-aws-url')
+                    || "/on" + event + "$" + elm.id;
+      var method  = (elm.getAttribute('data-aws-method')
+                     || "get").toLowerCase();
+      var target  = elm.getAttribute('data-aws-target');
+      var context = AWS.Context.get();
+      var detail  = {url: url, method: method, parameters: pars};
+      var headers = {};
+
+      if (!notify (elm, 'aws:before', detail)) return;
+
+      @@--  The context is only for this server
+
+      if (context != "" && AWS.Context.is_internal (url)) {
+         headers['AWS-Context'] = context;
+      }
+
+      @@--  The answer of the previous request is not needed anymore. A post
+      @@--  is never aborted as it changes the state of the server.
+
+      if (requests.has(elm)) requests.get(elm).abort();
+
+      var control = new AbortController();
+
+      if (method == 'get') {
+         requests.set(elm, control);
+      }
+
+      return AWS.Ajax.send
+         (url, {pars:    detail.parameters,
+                method:  method,
+                headers: headers,
+                signal:  control.signal})
+      .then(function (response) {
+         detail.status = response.status;
+
+         if (requests.get(elm) == control) requests.delete(elm);
+
+         if (response.ok) {
+            update (response, target, context);
+         } else if (!response.aborted) {
+            detail.responseText = response.responseText;
+            notify (elm, 'aws:error', detail);
+         }
+
+         notify (elm, 'aws:after', detail);
+      });
+   }
+
+   @@-- --------------------------------
+   @@-- Update the page with the answer. A context identical to the one sent is
+   @@-- ignored as it may have been changed by another request.
+
+   function update (response, target, context)
+   {
+      if (response.context && response.context != context) {
+         AWS.Context.set (response.context);
+      }
+
+      if (response.responseXML != null) {
+         AWS.Ajax.XML.handler (response.responseXML, context);
+
+      } else if (target && response.status != 204) {
+         var elm = document.getElementById(target);
+         if (elm != null) {
+            AWS.Tools.setContent (elm, response.responseText);
+         }
+      }
+
+      AWS.Ajax.update_framework ();
    }
 }
 

@@ -1,0 +1,6 @@
+@@TABLE@@
+<p class="error">@_ERROR_@</p>
+@@END_TABLE@@
+@@IF@@ @_VALID_@
+<p class="ok">Thank you @_WEB_ESCAPE:NAME_@.</p>
+@@END_IF@@

@@ -552,6 +552,11 @@ Remember, do not think about a Web page but rather a specific widget
 This is not the only way to do `Ajax`, but a simple
 approach that works well with the `AWS/Ajax` templates.
 
+The runtime has no dependency and is based on what is provided by all current
+Web browsers. It is loaded by including :file:`aws.tjs`. There are two ways to
+describe the actions: attributes, see :ref:`Declarative_actions`, or the
+templates and macros described below. Both can be used on the same page.
+
 .. _Basic_Ajax_support:
 
 Basic Ajax support
@@ -606,7 +611,7 @@ On the server side the code would look like this::
  function Callback (Request : in Status.Data) return Response.Data is
     URI : constant String := Status.URI (Request);
  begin
-    if URI = "/clickme" then
+    if URI = "/onclick$clickme" then
        return Response.Build (MIME.Text_HTML, "you click me!");
     ...
 
@@ -636,7 +641,7 @@ or::
  ...
  </form>
 
- @@INCLUDE@@ aws_action_replace.tjs (onclick clickme placeholder 5=>*mall_form)
+ @@INCLUDE@@ aws_action_replace.tjs (onclick clickme placeholder 5=>small_form)
 
 Note that the `onclick` event is only one of the possible
 `JavaScript` event on a `button`. It is possible to used
@@ -733,6 +738,8 @@ this `XML` documents it is possible to:
      <li id="firstlist_green">Green</li>
      <li id="firstlist_blue">Blue</li>
    </ul>
+
+  The tag `create_sortable` is also accepted.
 
   The serialization will send each value on this list using a
   multi-valued parameter named **firstlist[]**::
@@ -874,6 +881,171 @@ specific area is an `HTML` fragment, the content must be placed into a
    </replace>
  </response>
 
+.. _Declarative_actions:
+
+Declarative actions
+^^^^^^^^^^^^^^^^^^^
+
+.. index:: data-aws-on
+.. index:: aws.tjs
+
+Instead of using a macro or a template, an action can be described with
+attributes on the widget itself. There is no `JavaScript` code in the page::
+
+ <html>
+   <head>
+     @@INCLUDE@@ aws.tjs
+   </head>
+   <body>
+     <input id="clickme" type="button" value="Click Me"
+            data-aws-on="click" data-aws-target="placeholder">
+     <div id="placeholder">... result here ...</div>
+   </body>
+ </html>
+
+When the button is clicked the "/onclick$clickme" HTTP request is sent to
+the server, and the answer is placed into the **placeholder** element. The
+supported attributes are:
+
+*data-aws-on*
+  The event: `click`, `dblclick`, `change`, `input`, `submit`, `focus`,
+  `blur`, `keydown`, `keyup` or `sort`.
+
+*data-aws-url*
+  The URL to call. The default is `/on<event>$<id>`, the same as for the
+  `JS_ACTION` macro.
+
+*data-aws-method*
+  `get` (the default) or `post`. Use `post` for an action which changes the
+  context or some data on the server. The `post` requests are sent one after
+  the other, so each one uses the context returned by the previous one. This is
+  not the case for `get`: if the user clicks twice quickly, both requests are
+  sent with the same context and a change is lost.
+
+*data-aws-params*
+  A set of parameters to send, `a=1&b=2` for example.
+
+*data-aws-fields*
+  The ids of the fields, forms or lists to send, separated by spaces. The
+  default is the element itself if it is a form, a list or a field.
+
+*data-aws-delay*
+  A time in milliseconds. The request is sent when there is no new event
+  during this time. This is to be used with the `input` event to send a single
+  request when the user has finished typing.
+
+*data-aws-target*
+  The id of the element which receives the answer. It is not needed for an
+  `XML` answer, see :ref:`XML_based_Ajax`.
+
+These attributes also work on elements added to the page later, for example
+the ones received in the answer to a previous action. When a `get` request is
+sent, the previous one of the same element is canceled if not yet terminated.
+
+If a request fails the page is not changed. The following events are sent to
+the element, they can be used to report an error or to display that a request
+is pending:
+
+*aws:before*
+  Before sending the request, which is not sent if the event is canceled.
+
+*aws:error*
+  The request has failed.
+
+*aws:after*
+  The request is terminated, successfully or not.
+
+The attribute `detail` of these events has the fields `url`, `method`,
+`parameters` and, when the request is terminated, `status`::
+
+ document.addEventListener("aws:error", function (e) {
+    alert("Error " + e.detail.status + " on " + e.detail.url);
+ });
+
+The lists are made sortable as described in :ref:`XML_based_Ajax`, or with
+the routine `AWS.Sortable.create(["firstlist", "secondlist"])`. The event `sort`
+is sent to a list when its content has been changed by the user.
+
+As there is no `JavaScript` in the page it is possible to use a strict
+`Content-Security-Policy`, `default-src 'self'` for example. In this case, if
+Web Blocks are used, the context must be set explicitly in the page, as the
+one added by the framework has an inline style::
+
+ <div id="CTX_WB" hidden="hidden">@_CTX_WB_@</div>
+
+For a complete example, see `demos/web_block_data`.
+
+.. _Migrating_from_Prototype:
+
+Migrating from Prototype
+^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. index:: Prototype
+.. index:: Scriptaculous
+
+The runtime was previously based on the `Prototype`, `Behaviour` and
+`Scriptaculous` frameworks. They are not maintained anymore, and are not
+provided anymore.
+
+The pages using only the templates, the macros and the `XML` answers do not
+need to be changed.
+
+For the applications using these frameworks in their own `JavaScript` code,
+:file:`aws.tjs` also loads :file:`aws_compat.tjs`, which provides the most
+common functions:
+
+* `$()`, `$$()`, `$F()` and `document.getElementsBySelector`
+
+* the methods of the elements, also available as `Element.hide ('id')`:
+  `show`, `hide`, `toggle`, `visible`, `update`, `replace`, `insert`,
+  `remove`, `addClassName`, `removeClassName`, `toggleClassName`,
+  `hasClassName`, `setStyle`, `getStyle`, `readAttribute`, `writeAttribute`,
+  `up`, `down`, `next`, `previous`, `select`, `observe`, `stopObserving` and
+  `fire`
+
+* `Event.observe`, `Event.stopObserving`, `Event.stop`, `Event.element`,
+  `Event.findElement`, the `Event.KEY_*` constants and the `dom:loaded` event
+
+* `Form` and `Field`, without the observers
+
+* `Insertion.Before`, `Insertion.After`, `Insertion.Top` and
+  `Insertion.Bottom`
+
+* `Ajax.Request`, `Ajax.Updater`, `Ajax.PeriodicalUpdater` and
+  `Ajax.Responders`
+
+* `Sortable.create`, with the options `containment` and `onUpdate` only,
+  `Sortable.serialize` and `Sortable.destroy`
+
+A name which is already defined, `$` by another framework for example, is not
+replaced. A method which exists in the browser is not replaced either: for
+example `$('id').remove()` does not return the element, but
+`Element.remove ('id')` does. The selectors are the ones supported by the
+browser. A request which cannot reach the server calls `onFailure`, and not
+`onSuccess`.
+
+The other functions are not supported: `Effect`, `Draggable`, `Droppables`,
+`Class.create`, `new Element()`, `Template`, `$A()`, `$H()`, `$R()`, `$w()`,
+and the methods added to the arrays, strings and functions (`each`, `strip`,
+`bindAsEventListener`...). An application using them must provide the original
+frameworks, and load them before including :file:`aws.tjs`. In this case
+:file:`aws_compat.tjs` does nothing.
+
+These functions are provided for compatibility only, new code should use the
+standard functions of the browser or the ones of `AWS`.
+
+The other differences are:
+
+* An unchecked box or an empty multiple select passed as a field is not sent,
+  as in a standard form. A multiple select is sent as a multi-valued
+  parameter, and not as a list of values separated by commas.
+
+* The values of the inputs of type `button` or `reset` are not sent with a
+  form.
+
+* The `JavaScript` code found in the answer to an `AWS` request is never
+  executed.
+
 .. _Advanced_Ajax:
 
 Advanced Ajax
@@ -953,6 +1125,16 @@ Note that all Web pages must also be registered into the registry
 to ensure that the context identification is properly kept. The context
 identification is injected into the Web pages transparently for the
 end-user when using `Ajax`.
+
+The context identification is either the parameter `CTX_WB` or the HTTP header
+`AWS-Context` of the request. The identification of the new context is also
+returned with this header. The header is used by the declarative actions, see
+:ref:`Declarative_actions`, so the context is not visible in the URLs.
+
+Note that the identification only depends on the content of the context, it is
+not a secret and can be guessed. A context must not be used to record that a
+user is authenticated or has some rights. A session is to be used for this, see
+:ref:`Session_handling`.
 
 .. _Web_Block_example:
 
@@ -1193,6 +1375,19 @@ The framework will then call `Onclick_Next` when pressing the
 `Next` button. This routine increments N by one sending back a
 response based on `r_widget_counter.txml`. Finally, the client
 browser will parse this XML response and do the corresponding actions.
+
+.. highlight:: xml
+
+With the declarative actions (see :ref:`Declarative_actions`) the counter
+widget is::
+
+ <div id="counter">@_COUNTER_@</div>
+ <a id="next" href="/" data-aws-on="click" data-aws-method="post"
+    data-aws-target="counter">Next</a>
+
+And the answer registered for `/onclick$next` is just an `HTML` fragment
+containing `@_COUNTER_@`. For the complete code of this block, and many others,
+see `demos/web_block_data`.
 
 .. _Web_Block_and_templates2ada:
 

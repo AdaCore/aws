@@ -1,0 +1,28 @@
+Required context
+known   : value=known
+missing : context error
+forged  : context error
+invalid : context error
+
+Required context, no error page
+known   : value=known
+missing : S404
+forged  : value=
+
+Context header
+known     : value=known
+forged    : context error
+parameter : value=known
+returned  : TRUE
+not found : []
+
+Pattern
+params=[12][/abc]
+params=[12][]
+
+Context injection
+/html : context TRUE
+/html_charset : context TRUE
+/xml : context TRUE
+/xml_charset : context TRUE
+/other : no context

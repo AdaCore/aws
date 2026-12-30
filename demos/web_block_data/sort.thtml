@@ -1,0 +1,17 @@
+<section>
+<h2>Drag and drop</h2>
+<p class="help">Move the items, inside a list or to the other one.</p>
+<div id="lists" data-aws-on="sort" data-aws-fields="todo done"
+     data-aws-target="sort_result">
+   <ul id="todo" class="sortable">
+      <li id="todo_design">Design</li>
+      <li id="todo_code">Code</li>
+      <li id="todo_test">Test</li>
+   </ul>
+   <ul id="done" class="sortable">
+      <li id="done_idea">Idea</li>
+   </ul>
+</div>
+<p id="sort_result">The server receives the new order.</p>
+@@INCLUDE@@ source.thtml
+</section>

@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2007-2024, AdaCore                     --
+--                     Copyright (C) 2007-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -48,25 +48,32 @@ package body AWS.Services.Web_Block.Context is
    package Contexts is new Containers.Hashed_Maps
      (Id, Context_Stamp, Hash, "=");
 
+   function Is_Expired
+     (Stamp : Context_Stamp; Now : Calendar.Time) return Boolean;
+   --  Returns True if the context lifetime is over
+
    --  Concurrent Database
 
    protected Database is
 
       procedure Clean;
-      --  Removes expired contexts
+      --  Removes expired contexts. As the whole database is checked, this is
+      --  done only once in a while.
 
       function Contains (CID : Id) return Boolean;
-      --  Returns True if context CID is in the database
+      --  Returns True if context CID is in the database and not expired. An
+      --  expired context can still be recorded as Clean is not always run.
 
       function Get (CID : Id) return Object;
-      --  Retruns the context object
+      --  Returns the context object, or Empty if unknown or expired
 
       procedure Include (Context : Object; CID : Id)
         with Post => Contains (CID);
       --  Add or update context into the database
 
    private
-      DB : Contexts.Map;
+      DB         : Contexts.Map;
+      Next_Clean : Calendar.Time := Calendar.Clock;
    end Database;
 
    --------------
@@ -80,17 +87,25 @@ package body AWS.Services.Web_Block.Context is
       -----------
 
       procedure Clean is
-         use type Ada.Calendar.Time;
+         use type Calendar.Time;
          Now      : constant Calendar.Time := Calendar.Clock;
          Elapsed  : constant Duration := Config.Context_Lifetime;
          CIDS     : array (1 .. Max_Id_Deleted) of Id;
          Last     : Natural := 0;
-         Position : Contexts.Cursor := DB.First;
+         Position : Contexts.Cursor;
       begin
+         --  Also handle a clock which has been moved backward
+
+         if Now < Next_Clean and then Next_Clean - Now <= Elapsed / 10 then
+            return;
+         end if;
+
+         Position := DB.First;
+
          --  First check for obsolete context
 
          while Contexts.Has_Element (Position) and then Last < CIDS'Last loop
-            if Now - Contexts.Element (Position).Created > Elapsed then
+            if Is_Expired (Contexts.Element (Position), Now) then
                Last := @ + 1;
                CIDS (Last) := Contexts.Key (Position);
             end if;
@@ -101,6 +116,10 @@ package body AWS.Services.Web_Block.Context is
          for K in CIDS'First .. Last loop
             DB.Delete (CIDS (K));
          end loop;
+
+         --  If there may be more obsolete contexts, continue next time
+
+         Next_Clean := (if Last = CIDS'Last then Now else Now + Elapsed / 10);
       end Clean;
 
       --------------
@@ -108,8 +127,11 @@ package body AWS.Services.Web_Block.Context is
       --------------
 
       function Contains (CID : Id) return Boolean is
+         Position : constant Contexts.Cursor := DB.Find (CID);
       begin
-         return DB.Contains (CID);
+         return Contexts.Has_Element (Position)
+           and then not Is_Expired
+                          (Contexts.Element (Position), Calendar.Clock);
       end Contains;
 
       ---------
@@ -118,7 +140,7 @@ package body AWS.Services.Web_Block.Context is
 
       function Get (CID : Id) return Object is
       begin
-         if DB.Contains (CID) then
+         if Contains (CID) then
             return DB.Element (CID).C;
          else
             return Empty;
@@ -193,6 +215,18 @@ package body AWS.Services.Web_Block.Context is
    begin
       return String (CID);
    end Image;
+
+   ----------------
+   -- Is_Expired --
+   ----------------
+
+   function Is_Expired
+     (Stamp : Context_Stamp; Now : Calendar.Time) return Boolean
+   is
+      use type Calendar.Time;
+   begin
+      return Now - Stamp.Created > Config.Context_Lifetime;
+   end Is_Expired;
 
    --------------
    -- Register --

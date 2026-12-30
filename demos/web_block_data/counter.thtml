@@ -1,0 +1,20 @@
+<section id="counter_@_ID_@">
+<h2>Counter @_ID_@</h2>
+<p class="help">The values are kept in the context of this page. Open a second
+   tab: it starts with the same values, then has its own.</p>
+<p>
+   <button data-aws-on="click" data-aws-method="post" data-aws-url="/counter"
+           data-aws-params="id=@_ID_@&amp;step=-1"
+           data-aws-target="counter_value_@_ID_@">-</button>
+   <strong id="counter_value_@_ID_@" class="counter">@_VALUE_@</strong>
+   <button data-aws-on="click" data-aws-method="post" data-aws-url="/counter"
+           data-aws-params="id=@_ID_@&amp;step=1"
+           data-aws-target="counter_value_@_ID_@">+</button>
+</p>
+<p>
+   <button data-aws-on="click" data-aws-method="post"
+           data-aws-url="/counter_new">New counter</button>
+   <a href="/" target="_blank">Second tab</a>
+</p>
+@@INCLUDE@@ source.thtml
+</section>

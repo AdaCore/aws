@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<response>
+   <select action="clear" id="city"/>
+@@TABLE@@
+   <select action="add" id="city" option_value="@_CITY_@" option_content="@_CITY_@"/>
+@@END_TABLE@@
+   <disabled id="city" value="@_EMPTY_@"/>
+   <replace id="city_status">@_COUNT_@ cities</replace>
+</response>
