@@ -319,7 +319,8 @@ procedure OpenAPI_Documents is
             (Lines    => [+"3"],
              Priority => 5,
              Title    => [+"b"],
-             Link     => [+"http://localhost/?a=1&b"]);
+             Link     => [+"http://localhost/?a=1&b"],
+             others   => <>);
       R : Merge_Result;
    begin
       Put_Line ("-- notes");
