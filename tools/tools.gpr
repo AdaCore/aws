@@ -55,6 +55,7 @@ project Tools is
             when "Disabled" =>
                for Locally_Removed_Files use Project'Locally_Removed_Files &
                  ("ada2wsdl.ads", "ada2wsdl.adb",
+                  "ada2wsdl-definitions.ads", "ada2wsdl-definitions.adb",
                   "ada2wsdl-generator.ads", "ada2wsdl-generator.adb",
                   "ada2wsdl-main.ads", "ada2wsdl-main.adb",
                   "ada2wsdl-options.ads",
