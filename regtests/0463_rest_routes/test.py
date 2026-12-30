@@ -13,12 +13,20 @@ def run(tool, args):
 
 run("ada2openapi", ["-q", "-f", "orders.ads"])
 
+
+def body(b):
+    schema = b["content"]["application/json"]["schema"]
+    return "body:" + (b["x-body-name"] + "=" + schema["$ref"]
+                      if "$ref" in schema
+                      else ",".join(schema["properties"]))
+
+
 for path, item in json.load(open("orders.json"))["paths"].items():
     for method, op in item.items():
         print(method.upper(), path, op["operationId"],
               " ".join(p["in"] + ":" + p["name"]
                        for p in op.get("parameters", [])),
-              "body" if "requestBody" in op else "-")
+              body(op["requestBody"]) if "requestBody" in op else "-")
 
 # The annotations are not used for a SOAP service
 

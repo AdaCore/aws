@@ -22,6 +22,14 @@ package body Orders is
 
    Set : Order_Set.Vector;
 
+   ---------
+   -- Add --
+   ---------
+
+   function Add (Item : Order; Id : Order_Id; Count : Positive) return Natural
+   is
+     (100 * Natural (Id) + 10 * Count + State'Pos (Item.Status));
+
    ------------
    -- Create --
    ------------

@@ -58,6 +58,10 @@ package Orders is
      with Annotate => (AWS, REST, "PUT /orders/{id}");
    --  Replace the order Id
 
+   function Add (Item : Order; Id : Order_Id; Count : Positive) return Natural
+     with Annotate => (AWS, REST, "PATCH /orders/{id}");
+   --  With two parameters in the body
+
    procedure Remove (Id : Order_Id)
      with Annotate => (AWS, REST, "DELETE /orders/{id}");
    --  Remove the order Id

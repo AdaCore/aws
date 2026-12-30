@@ -44,6 +44,10 @@ package body Ada2OpenAPI.Writer is
 
    LF : Character renames Characters.Latin_1.LF;
 
+   Body_Name : constant String := "x-body-name";
+   --  The extension with the name of the parameter when this is the full body,
+   --  read by openapi2aws.
+
    Problem_Name : constant String := "Problem";
    --  Name of the schema describing an error
 
@@ -722,6 +726,16 @@ package body Ada2OpenAPI.Writer is
       Last  : Parameter_Access;
       --  The parameters in the body
 
+      function Is_Record_Body return Boolean is
+        (R.Route /= Null_Unbounded_String
+         and then First.Next = null
+         and then not Is_Standard (-First.XSD_Name)
+         and then List.all (Find (-First.XSD_Name)).Def_Mode = Structure)
+        with Pre => First /= null;
+      --  Returns True if the body is the record itself, and not an object with
+      --  a property for each parameter. This is not done for the default route
+      --  whose body is always such an object.
+
       -------------------
       -- Close_Content --
       -------------------
@@ -782,8 +796,22 @@ package body Ada2OpenAPI.Writer is
 
          Document.Open_Object ("requestBody");
          Document.Add_Token ("required", "true");
+
+         if Is_Record_Body then
+            --  The name of the parameter would be lost, it is recorded with an
+            --  extension (OAS 4.9).
+
+            Document.Add (Body_Name, -First.Name);
+         end if;
+
          Open_Content (AWS.MIME.Application_JSON);
-         Write_Properties (First);
+
+         if Is_Record_Body then
+            Write_Type (First);
+         else
+            Write_Properties (First);
+         end if;
+
          Close_Content;
          Document.Close_Object;
       end if;

@@ -141,7 +141,19 @@ The method is `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. The parameters are:
 * in the query for the other ones with `GET` and `DELETE`, as in
   `/orders?Status=Pending&Max=10`.
 
-* in the body for the other ones with `POST`, `PUT` and `PATCH`.
+* in the body for the other ones with `POST`, `PUT` and `PATCH`. If there is
+  only one and this is a record, the body is the record itself. Otherwise the
+  body is an object with one property per parameter, as for the default route.
+
+.. highlight:: none
+
+For `Update` above the request is::
+
+ PUT /orders/12
+ {"Customer": "Ada", "Status": "Shipped"}
+
+The name of the parameter, `Item`, is recorded in the document with the
+extension `x-body-name`, for `openapi2aws`.
 
 A record or an array can only be in the body. The routes must all be different,
 and two paths which differ only by the names of the parameters are not
@@ -461,8 +473,8 @@ generated code.
   The body must be of type :file:`application/json`, or a type with the suffix
   :file:`+json`. If its schema is an object described in the operation there is
   one parameter for each property. Otherwise the body is a single parameter
-  named after the schema, or `Content`. In the first case the body is always
-  required.
+  named by the extension `x-body-name`, or after the schema, or `Content`. In
+  the first case the body is always required.
 
 *Responses*
   The first successful response with a content is used, its status is the one

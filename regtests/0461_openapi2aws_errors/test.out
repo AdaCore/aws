@@ -34,6 +34,11 @@
 * body type
   Error: #/paths/~1get/post/requestBody/content: application/json expected
 * body
+* body name
+* wrong body name
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema: name "a.b" not supported
+* body name type
+  Error: #/paths/~1get/post/requestBody/x-body-name: string expected
 * no response
   Error: #/paths/~1get/post/responses: no successful response
 * responses

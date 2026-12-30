@@ -95,6 +95,10 @@ package body OpenAPI2AWS.Parser is
    function Get_Kind (S : Node) return String;
    --  Returns the type of the schema, the empty string if there is none
 
+   Body_Name : constant String := "x-body-name";
+   --  The extension with the name of the parameter when this is the full body,
+   --  written by ada2openapi.
+
    function Get_Simple_Type
      (S : Node; Warn : not null access procedure (Message : String))
       return Simple_Type
@@ -1769,11 +1773,13 @@ package body OpenAPI2AWS.Parser is
          procedure Get_Body
            (S        : Node;
             Proc     : String;
+            Param    : String;
             Required : Boolean;
             Input    : in out Parameters.P_Set);
          --  Append the parameters for the body to Input, S is its schema. If
-         --  this is a reference the body is a single parameter. Proc is the
-         --  name of the operation.
+         --  this is a reference the body is a single parameter, named Param or
+         --  after the schema if this is the empty string. Proc is the name of
+         --  the operation.
 
          function Get_Documentation return String;
          --  Returns the description or, if not found, the summary
@@ -1792,6 +1798,7 @@ package body OpenAPI2AWS.Parser is
          procedure Get_Body
            (S        : Node;
             Proc     : String;
+            Param    : String;
             Required : Boolean;
             Input    : in out Parameters.P_Set)
          is
@@ -1830,7 +1837,10 @@ package body OpenAPI2AWS.Parser is
             P      : Parameters.P_Set;
 
          begin
-            if Ref /= "" then
+            if Param /= "" then
+               Append_Content (Param);
+
+            elsif Ref /= "" then
                --  Use the name of the schema without the prefix of its unit
 
                declare
@@ -2009,7 +2019,10 @@ package body OpenAPI2AWS.Parser is
             Request_Type := Media_Type;
 
             Get_Body
-              (Schema.all, Name, Is_True (Request.all, "required"), Input);
+              (Schema.all, Name,
+               Param    => Get (Request.all, Body_Name),
+               Required => Is_True (Request.all, "required"),
+               Input    => Input);
          end if;
 
          Schema := Get_Response;

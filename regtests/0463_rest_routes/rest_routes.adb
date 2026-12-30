@@ -51,6 +51,8 @@ procedure REST_Routes is
    procedure Output (Method, URI : String; R : Response.Data);
    --  Output the request, and the status and content of the answer
 
+   procedure Patch (URI, Content : String);
+
    procedure Post (URI, Content : String);
 
    procedure Put (URI, Content : String);
@@ -89,6 +91,17 @@ procedure REST_Routes is
          & (if Content = "" then "" else ' ' & Content));
    end Output;
 
+   -----------
+   -- Patch --
+   -----------
+
+   procedure Patch (URI, Content : String) is
+   begin
+      Output
+        ("PATCH", URI,
+         Client.Patch (URL (URI), Content, MIME.Application_JSON));
+   end Patch;
+
    ----------
    -- Post --
    ----------
@@ -122,25 +135,31 @@ begin
    Server.Start (WS, H, CNF);
 
    Post
-     ("/orders", "{""Item"": {""Customer"": ""A"", ""Status"": ""Pending""}}");
+     ("/orders", "{""Customer"": ""A"", ""Status"": ""Pending""}");
    Post
-     ("/orders", "{""Item"": {""Customer"": ""B"", ""Status"": ""Pending""}}");
+     ("/orders", "{""Customer"": ""B"", ""Status"": ""Pending""}");
    Get ("/orders/latest");
    Get ("/orders/2");
    Put
      ("/orders/1",
-      "{""Item"": {""Customer"": ""C"", ""Status"": ""Shipped""}}");
+      "{""Customer"": ""C"", ""Status"": ""Shipped""}");
    Get ("/orders/1");
    Get ("/orders?Status=Pending&Max=10");
    Get ("/orders?Max=1&Status=Shipped&Other=1");
    Get ("/orders/7/notes/x-y?Text=a%2Fb&Price=-1.5e1&Short=true");
    Get ("/orders/7/notes/x.y?Text=&Price=2&Short=false");
 
-   --  The parameter in the path cannot be changed by the body
+   --  There is a property for each parameter if there is more than one, and
+   --  the parameter in the path cannot be changed by the body.
+
+   Patch
+     ("/orders/1",
+      "{""id"": 2, ""Count"": 3,"
+      & " ""Item"": {""Customer"": ""D"", ""Status"": ""Shipped""}}");
 
    Put
      ("/orders/1",
-      "{""id"": 2, ""Item"": {""Customer"": ""D"", ""Status"": ""Shipped""}}");
+      "{""id"": 2, ""Customer"": ""D"", ""Status"": ""Shipped""}");
    Get ("/orders/1");
    Get ("/orders/2");
    Delete ("/orders/1");
@@ -162,6 +181,12 @@ begin
    Get ("/orders?Status=Pending&Max=1&Max=2");
    Get ("/orders/7/notes/x?Text=a&Price=1&Short=1");
    Put ("/orders/1", "{}");
+   Put
+     ("/orders/1",
+      "{""Item"": {""Customer"": ""E"", ""Status"": ""Shipped""}}");
+   Put ("/orders/1", "[]");
+   Put ("/orders/1", "");
+   Patch ("/orders/1", "{""Customer"": ""D"", ""Status"": ""Shipped""}");
    Put ("/orders", "{}");
    Post ("/Orders/Get", "{""Id"": 1}");
 
