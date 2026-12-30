@@ -802,7 +802,39 @@ package body AWS.Status.Set is
      (D            : in out Data;
       Method       : String;
       URI          : String;
-      HTTP_Version : String) is
+      HTTP_Version : String;
+      Target       : String := "")
+   is
+      function Get_Path (Target : String) return String;
+      --  Returns the path in Target, which is either an absolute path or an
+      --  absolute URI (RFC 9112, 3.2.1 and 3.2.2). Other forms have no path
+      --  and are returned as-is.
+
+      --------------
+      -- Get_Path --
+      --------------
+
+      function Get_Path (Target : String) return String is
+         Query : constant Natural := Strings.Fixed.Index (Target, "?");
+         Last  : constant Natural :=
+                   (if Query = 0 then Target'Last else Query - 1);
+         First : Natural;
+      begin
+         if Target = "" or else Target (Target'First) = '/' then
+            return Target (Target'First .. Last);
+         end if;
+
+         First := Strings.Fixed.Index (Target (Target'First .. Last), "://");
+
+         if First = 0 then
+            return Target (Target'First .. Last);
+         end if;
+
+         First := Strings.Fixed.Index (Target (First + 3 .. Last), "/");
+
+         return (if First = 0 then "/" else Target (First .. Last));
+      end Get_Path;
+
    begin
       D.Calendar_Time  := Ada.Calendar.Clock;
       D.Monotonic_Time := Real_Time.Clock;
@@ -849,6 +881,9 @@ package body AWS.Status.Set is
       --  Parse URI and keep parameters case sensitivity flag
 
       AWS.URL.Set.Parse (D.URI, URI, False, False);
+
+      D.Encoded_Path := To_Unbounded_String
+        (Get_Path (if Target = "" then URI else Target));
    end Request;
 
    -----------
@@ -866,6 +901,7 @@ package body AWS.Status.Set is
       D.Method_String     := Null_Unbounded_String;
       D.Query             := Null_Unbounded_String;
       D.HTTP_Version      := Null_Unbounded_String;
+      D.Encoded_Path      := Null_Unbounded_String;
       D.Content_Length    := 0;
       D.Auth_Mode         := None;
       D.Auth_Name         := Null_Unbounded_String;

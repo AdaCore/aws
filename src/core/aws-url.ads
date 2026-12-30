@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2024, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -200,6 +200,10 @@ package AWS.URL is
 
    function Decode (Str : Unbounded_String) return Unbounded_String;
 
+   function Decode_Path (Str : String) return String;
+   --  As above but for a segment of the path, there a plus sign is not the
+   --  encoding of a space.
+
 private
 
    use type Ada.Strings.Maps.Character_Set;
@@ -241,5 +245,8 @@ private
    function Decode (Str : String; In_Params : Boolean) return String;
    --  Decode URL Str. In_Params is set to True when decoding the
    --  parameters URL's fragment.
+
+   function Decode_Path (Str : String) return String is
+     (Decode (Str, In_Params => False));
 
 end AWS.URL;

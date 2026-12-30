@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2003-2012, AdaCore                     --
+--                     Copyright (C) 2003-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -214,5 +214,17 @@ package body AWS.Server.Log is
    begin
       AWS.Log.Stop (Web_Server.Error_Log);
    end Stop_Error;
+
+   -----------------
+   -- Write_Error --
+   -----------------
+
+   procedure Write_Error
+     (Web_Server   : in out HTTP;
+      Connect_Stat : Status.Data;
+      Data         : String) is
+   begin
+      AWS.Log.Write (Web_Server.Error_Log, Connect_Stat, Data);
+   end Write_Error;
 
 end AWS.Server.Log;

@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2003-2012, AdaCore                     --
+--                     Copyright (C) 2003-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -100,5 +100,12 @@ package AWS.Server.Log is
 
    function Is_Error_Active (Web_Server : HTTP) return Boolean;
    --  Returns True if the Web Server error log has been activated
+
+   procedure Write_Error
+     (Web_Server   : in out HTTP;
+      Connect_Stat : Status.Data;
+      Data         : String);
+   --  Write Data to the error log if activated, Connect_Stat is the request
+   --  being handled.
 
 end AWS.Server.Log;

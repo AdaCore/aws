@@ -887,7 +887,8 @@ is
            (Status,
             Method       => Headers.Get (Messages.Method_Token),
             URI          => Path (Path'First .. Path_Last),
-            HTTP_Version => HTTP_2);
+            HTTP_Version => HTTP_2,
+            Target       => Path);
 
          AWS.Status.Set.Query
            (Status,

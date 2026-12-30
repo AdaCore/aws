@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2021, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -328,6 +328,15 @@ package body AWS.Status is
    begin
       return Headers.Get (D.Header, Messages.Content_Type_Token);
    end Content_Type;
+
+   ------------------
+   -- Encoded_Path --
+   ------------------
+
+   function Encoded_Path (D : Data) return String is
+   begin
+      return To_String (D.Encoded_Path);
+   end Encoded_Path;
 
    -----------------
    -- End_Of_Body --

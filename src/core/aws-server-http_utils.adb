@@ -2051,7 +2051,8 @@ package body AWS.Server.HTTP_Utils is
         (C_Stat,
          Method       => Command (Command'First .. I1 - 1),
          URI          => Command (I1 + 1 .. Path_Last),
-         HTTP_Version => Command (I2 + 1 .. Command'Last));
+         HTTP_Version => Command (I2 + 1 .. Command'Last),
+         Target       => Command (I1 + 1 .. I2 - 1));
 
       Status.Set.Query
         (C_Stat,

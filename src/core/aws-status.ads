@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2024, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -88,6 +88,12 @@ package AWS.Status is
 
    function URI          (D : Data) return URL.Object with Inline;
    --  As above but return an URL object
+
+   function Encoded_Path (D : Data) return String with Inline;
+   --  Returns the path of the requested resource as sent by the client, that
+   --  is with the percent-encoded characters and without the query part. This
+   --  is to be used to get the segments of the path as they must be separated
+   --  before being decoded, see AWS.URL.Decode_Path.
 
    function URL          (D : Data) return String with Inline;
    --  Returns the requested URL
@@ -384,6 +390,7 @@ private
       Method_String     : Unbounded_String;
       HTTP_Version      : Unbounded_String;
       URI               : aliased AWS.URL.Object;
+      Encoded_Path      : Unbounded_String;
       Calendar_Time     : Ada.Calendar.Time     := GNAT.Calendar.No_Time;
       Monotonic_Time    : Real_Time.Time        := Real_Time.Time_First;
       Binary_Data       : Memory_Stream_Access;

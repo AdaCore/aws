@@ -90,6 +90,43 @@ described either by its full name (string) or a regular expression.
 
 see :ref:`AWS.Services.Dispatchers.URI` for the complete specification.
 
+.. _Route_dispatcher:
+
+Route dispatcher
+----------------
+
+.. index:: Dispatchers route
+.. index:: route, dispatcher
+.. index:: REST
+
+This is a dispatcher based on both the request method and the path. It is
+well suited to implement REST services. The path of a route can have
+variable parts, whose values are passed to the callback:
+
+.. code-block:: ada
+
+   function Get_Order
+     (Request : Status.Data;
+      Path    : AWS.Parameters.List) return Response.Data is
+   begin
+      return Response.Build
+        (MIME.Application_JSON, Orders.To_JSON (Path.Get ("id")));
+   end Get_Order;
+
+   Route.Register (H, "GET", "/orders/{id}", Get_Order'Access);
+   Route.Register
+     (H, "POST", "/orders", Create_Order'Access, MIME.Application_JSON);
+
+The values are decoded after the path has been split, so a value can
+contain a slash if it is encoded by the client.
+
+An unknown path is answered with a 404 error and a path not supporting the
+method with a 405 one. These errors, and the ones for the exceptions raised by
+the callbacks, are sent in JSON as described in RFC 9457. The same kind of
+message can be built with :ref:`AWS.Response.Problem`.
+
+see :ref:`AWS.Services.Dispatchers.Route` for the complete specification.
+
 .. _Virtual_host_dispatcher:
 
 Virtual host dispatcher

@@ -1,0 +1,292 @@
+
+== paths
+* GET /
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Root
+* GET /orders
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Get_List
+* GET /orders?q=1/2
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Get_List q=[1/2]
+* GET /orders/
+  HTTP/1.1 404 Not Found
+  Content-Type: application/problem+json
+  {"status":404,"title":"Not Found"}
+* GET /orders/12
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Get_Item id=[12]
+* GET /orders/latest
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Get_Latest
+* GET /orders/l%61test
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Get_Latest
+* GET /orders/Latest
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Get_Item id=[Latest]
+* GET /orders/12/lines/3
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Get_Line id=[12] line=[3]
+* GET /orders/latest/lines/3
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Get_Latest_Line line=[3]
+* GET /orders/12/lines
+  HTTP/1.1 404 Not Found
+  Content-Type: application/problem+json
+  {"status":404,"title":"Not Found"}
+* GET /orders//lines/3
+  HTTP/1.1 404 Not Found
+  Content-Type: application/problem+json
+  {"status":404,"title":"Not Found"}
+* GET /orders/a%2Fb%20c
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Get_Item id=[a/b c]
+* GET /orders/a+b
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Get_Item id=[a+b]
+* GET /orders/%2541
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Get_Item id=[%41]
+* GET /orders/a%3Fb
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Get_Item id=[a?b]
+* GET /orders/50%
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Get_Item id=[50%]
+* GET /orders/.
+  HTTP/1.1 404 Not Found
+  Content-Type: application/problem+json
+  {"status":404,"title":"Not Found"}
+* GET /orders/%2E%2e
+  HTTP/1.1 404 Not Found
+  Content-Type: application/problem+json
+  {"status":404,"title":"Not Found"}
+* GET /orders/...
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Get_Item id=[...]
+* GET http://localhost/orders/12?q=1
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Get_Item id=[12] q=[1]
+* GET http://localhost
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Root
+
+== methods and errors
+* DELETE /orders/12
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Remove id=[12]
+* PATCH /orders/12
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Update id=[12]
+* PATCH /orders
+  HTTP/1.1 405 Method Not Allowed
+  Allow: GET, HEAD, POST
+  Content-Type: application/problem+json
+  {"status":405,"title":"Method Not Allowed"}
+* PATCH /nothing
+  HTTP/1.1 404 Not Found
+  Content-Type: application/problem+json
+  {"status":404,"title":"Not Found"}
+* patch /orders/12
+  HTTP/1.1 501 Not Implemented
+  Content-Type: application/problem+json
+  {"status":501,"title":"Not Implemented"}
+* PURGE /orders/12
+  HTTP/1.1 501 Not Implemented
+  Content-Type: application/problem+json
+  {"status":501,"title":"Not Implemented"}
+* PURGE /nothing
+  HTTP/1.1 501 Not Implemented
+  Content-Type: application/problem+json
+  {"status":501,"title":"Not Implemented"}
+* PUT /orders/12
+  HTTP/1.1 405 Method Not Allowed
+  Allow: DELETE, GET, HEAD, PATCH
+  Content-Type: application/problem+json
+  {"status":405,"title":"Method Not Allowed"}
+* DELETE /orders/latest
+  HTTP/1.1 405 Method Not Allowed
+  Allow: GET, HEAD
+  Content-Type: application/problem+json
+  {"status":405,"title":"Method Not Allowed"}
+* OPTIONS /orders
+  HTTP/1.1 405 Method Not Allowed
+  Allow: GET, HEAD, POST
+  Content-Type: application/problem+json
+  {"status":405,"title":"Method Not Allowed"}
+* HEAD /orders
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+* HEAD /head
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+* GET /head
+  HTTP/1.1 405 Method Not Allowed
+  Allow: HEAD
+  Content-Type: application/problem+json
+  {"status":405,"title":"Method Not Allowed"}
+* POST /orders
+  HTTP/1.1 415 Unsupported Media Type
+  Content-Type: application/problem+json
+  {"detail":"The body must be of type application/json","status":415,"title":"Unsupported Media Type"}
+* POST /orders
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Post
+* POST /orders
+  HTTP/1.1 415 Unsupported Media Type
+  Content-Type: application/problem+json
+  {"detail":"The body must be of type application/json","status":415,"title":"Unsupported Media Type"}
+* GET /raise/bad
+  HTTP/1.1 400 Bad Request
+  Content-Type: application/problem+json
+  {"detail":"wrong \"id\" \\\n\u00E9","status":400,"title":"Bad Request"}
+* GET /raise/not_found
+  HTTP/1.1 404 Not Found
+  Content-Type: application/problem+json
+  {"detail":"order 12","instance":"/raise/not_found","status":404,"title":"Unknown order","type":"urn:aws:unknown-order"}
+* GET /raise/hook
+  error log: Hook_Failure, with message
+  error log: Hook_Failure
+  HTTP/1.1 500 Internal Server Error
+  Content-Type: application/problem+json
+  {"status":500,"title":"Internal Server Error"}
+* GET /raise/other
+  error log: Internal, with message
+  HTTP/1.1 500 Internal Server Error
+  Content-Type: application/problem+json
+  {"status":500,"title":"Internal Server Error"}
+
+== client HTTPV1
+* GET /orders
+  200 text/plain
+  Get_List
+* GET /orders/12?q=a+b
+  200 text/plain
+  Get_Item id=[12] q=[a b]
+* GET /orders/a%2Fb+c%2541/lines/%3F1
+  200 text/plain
+  Get_Line id=[a/b+c%41] line=[?1]
+* GET /orders/latest
+  200 text/plain
+  Get_Latest
+* GET /nothing
+  404 application/problem+json
+  {"status":404,"title":"Not Found"}
+* GET /raise/other
+  error log: Internal, with message
+  500 application/problem+json
+  {"status":500,"title":"Internal Server Error"}
+* HEAD /orders/12
+  200 text/plain
+* DELETE /orders
+  405 application/problem+json allow=[GET, HEAD, POST]
+  {"status":405,"title":"Method Not Allowed"}
+* POST /orders application/json 2
+  200 text/plain
+  Post
+* POST /orders Application/JSON; charset=utf-8 2
+  200 text/plain
+  Post
+* POST /orders text/plain 2
+  415 application/problem+json
+  {"detail":"The body must be of type application/json","status":415,"title":"Unsupported Media Type"}
+* POST /orders application/json 0
+  200 text/plain
+  Post
+* POST /orders application/json 200
+  413 application/problem+json
+  {"status":413,"title":"Request Entity Too Large"}
+
+== client HTTPV2
+* GET /orders
+  200 text/plain
+  Get_List
+* GET /orders/12?q=a+b
+  200 text/plain
+  Get_Item id=[12] q=[a b]
+* GET /orders/a%2Fb+c%2541/lines/%3F1
+  200 text/plain
+  Get_Line id=[a/b+c%41] line=[?1]
+* GET /orders/latest
+  200 text/plain
+  Get_Latest
+* GET /nothing
+  404 application/problem+json
+  {"status":404,"title":"Not Found"}
+* GET /raise/other
+  error log: Internal, with message
+  500 application/problem+json
+  {"status":500,"title":"Internal Server Error"}
+* HEAD /orders/12
+  200 text/plain
+* DELETE /orders
+  405 application/problem+json allow=[GET, HEAD, POST]
+  {"status":405,"title":"Method Not Allowed"}
+* POST /orders application/json 2
+  200 text/plain
+  Post
+* POST /orders Application/JSON; charset=utf-8 2
+  200 text/plain
+  Post
+* POST /orders text/plain 2
+  415 application/problem+json
+  {"detail":"The body must be of type application/json","status":415,"title":"Unsupported Media Type"}
+* POST /orders application/json 0
+  200 text/plain
+  Post
+* POST /orders application/json 200
+  413 application/problem+json
+  {"status":413,"title":"Request Entity Too Large"}
+
+== register
+path '' must start with a slash
+path 'orders' must start with a slash
+path /a/{id, a name must be a full segment
+path /a/{}, a name must be a full segment
+path /a/{id}.json, a name must be a full segment
+path /a/{id}/{id}, duplicate name id
+GET /orders/{id} is already registered
+/orders/{name} is the same path as /orders/{id}
+wrong method ''
+wrong method 'GET '
+PUT /orders not found
+
+== default callback
+* GET /orders/latest
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Get_Item id=[latest]
+* DELETE /orders/12
+  HTTP/1.1 405 Method Not Allowed
+  Allow: GET, HEAD, PATCH
+  Content-Type: application/problem+json
+  {"status":405,"title":"Method Not Allowed"}
+* GET /nothing%20here?q=1
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  default /nothing%20here
+* PURGE /nothing
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  default /nothing

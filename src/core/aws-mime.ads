@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2014, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -82,6 +82,7 @@ package AWS.MIME is
    Application_Rtf             : constant String := "application/rtf";
    Application_XML             : constant String := "application/xml";
    Application_JSON            : constant String := "application/json";
+   Application_Problem_JSON    : constant String := "application/problem+json";
    Application_SOAP            : constant String := "application/soap";
    Application_X_Compress      : constant String := "application/x-compress";
    Application_X_GTar          : constant String := "application/x-gtar";
