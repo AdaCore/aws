@@ -727,11 +727,20 @@ package body AWS.Net.SSL is
    begin
       Net.Std.Connect (NSST (Socket), Host, Port, Wait, Family);
 
-      Session_Client (Socket, Host);
+      begin
+         Session_Client (Socket, Host);
 
-      if Wait then
-         Do_Handshake (Socket);
-      end if;
+         if Wait then
+            Do_Handshake (Socket);
+         end if;
+      exception
+         when others =>
+            --  The certificate has been refused or the handshake has failed,
+            --  do not keep the plain connection open.
+
+            Net.Std.Shutdown (NSST (Socket));
+            raise;
+      end;
    end Connect;
 
    ----------

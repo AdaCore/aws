@@ -121,19 +121,19 @@ procedure SSL_Wildcard is
 
       Net.SSL.Initialize
         (SSL,
-         Security_Mode         => Mode,
-         Server_Certificate    => "server.crt",
-         Server_Key            => "server.key",
-         Check_Certificate     => False,
-         SSL_Handshake_Timeout => 2.0);
+         Security_Mode      => Mode,
+         Server_Certificate => "server.crt",
+         Server_Key         => "server.key",
+         Check_Certificate  => False);
 
       Config.Set.Server_Host (Conf, "localhost");
       Config.Set.Server_Port (Conf, 0);
       Config.Set.Security (Conf, True);
 
-      --  A line is not released at once when the client refuses the server
+      --  There are less lines than connections refused by the client below, so
+      --  a refused connection must be closed to release the line.
 
-      Config.Set.Max_Connection (Conf, 30);
+      Config.Set.Max_Connection (Conf, 2);
 
       Server.Set_SSL_Config (WS, SSL);
       Server.Start (WS, CB'Unrestricted_Access, Conf);

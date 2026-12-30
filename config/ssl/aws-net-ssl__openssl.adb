@@ -507,61 +507,75 @@ package body AWS.Net.SSL is
       Wait   : Boolean     := True;
       Family : Family_Type := Family_Unspec)
    is
-      Success : Boolean;
-      Res     : C.int;
+
+      procedure Secure_Connection;
+      --  Create the SSL session on top of the plain connection
+
+      -----------------------
+      -- Secure_Connection --
+      -----------------------
+
+      procedure Secure_Connection is
+         Success : Boolean;
+         Res     : C.int;
+      begin
+         if Socket.Config = null then
+            Socket.Config := Get_Default_Client_Config;
+         end if;
+
+         Socket.Config.New_SSL (Socket);
+
+         if Socket.Config.Get_Check_Certificate then
+            --  Enable hostname validation
+            declare
+               H_Str : C.Strings.chars_ptr := C.Strings.New_String (Host);
+            begin
+               TSSL.SSL_set_hostflags
+                 (Socket.SSL, TSSL.X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
+
+               Res := TSSL.SSL_set1_host (Socket.SSL, H_Str);
+
+               C.Strings.Free (H_Str);
+
+               if Res = 0 then
+                  Raise_Socket_Error (Socket, "cannot set host : " & Host);
+               end if;
+            end;
+         end if;
+
+         Socket.Config.Set_IO (Socket);
+
+         if Socket.Sessn /= null then
+            Set_Session_Data (Socket, Socket.Sessn);
+            Socket.Sessn := null;
+         end if;
+
+         Set_Connect_State (Socket, Host);
+
+         if Wait then
+            --  Do handshake only in case of wait connection completion
+
+            Do_Handshake (Socket, Success);
+
+            if not Success then
+               Raise_Socket_Error (Socket, Error_Stack);
+            end if;
+         end if;
+      end Secure_Connection;
+
    begin
       Net.Std.Connect (NSST (Socket), Host, Port, Wait, Family);
 
-      if Socket.Config = null then
-         Socket.Config := Get_Default_Client_Config;
-      end if;
+      begin
+         Secure_Connection;
+      exception
+         when others =>
+            --  The certificate has been refused or the handshake has failed,
+            --  do not keep the plain connection open.
 
-      Socket.Config.New_SSL (Socket);
-
-      if Socket.Config.Get_Check_Certificate then
-         --  Enable hostname validation
-         declare
-            H_Str : C.Strings.chars_ptr := C.Strings.New_String (Host);
-         begin
-            TSSL.SSL_set_hostflags
-              (Socket.SSL, TSSL.X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
-
-            Res := TSSL.SSL_set1_host (Socket.SSL, H_Str);
-
-            if Res = 0 then
-               Raise_Socket_Error (Socket, "cannot set host : " & Host);
-            end if;
-
-            C.Strings.Free (H_Str);
-         end;
-      end if;
-
-      Socket.Config.Set_IO (Socket);
-
-      if Socket.Sessn /= null then
-         Set_Session_Data (Socket, Socket.Sessn);
-         Socket.Sessn := null;
-      end if;
-
-      Set_Connect_State (Socket, Host);
-
-      if Wait then
-         --  Do handshake only in case of wait connection completion
-
-         Do_Handshake (Socket, Success);
-
-         if not Success then
-            declare
-               Error_Text : constant String := Error_Stack;
-            begin
-               Net.Log.Error (Socket, Error_Text);
-
-               Net.Std.Shutdown (NSST (Socket));
-
-               raise Socket_Error with Error_Text;
-            end;
-         end if;
-      end if;
+            Net.Std.Shutdown (NSST (Socket));
+            raise;
+      end;
    end Connect;
 
    --------------------
