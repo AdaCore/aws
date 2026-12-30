@@ -1,0 +1,143 @@
+
+This directory contains two demos of the REST support in AWS:
+
+   client/   A command line client for Frankfurter, a public service giving
+             the exchange rates published by the central banks. The code to
+             call the service is generated from its OpenAPI document.
+
+   server/   An exchange office with a REST API and a Web page to use it. The
+             OpenAPI document and the code of the server are generated from an
+             Ada spec. It does not need any network access.
+
+The tools and the generated code are described in the section "Using REST" of
+the AWS documentation.
+
+--------
+Building
+--------
+
+Both demos need XML/Ada. The server also needs LibAdaLang, as it uses
+ada2openapi. From the directory demos:
+
+     $ make rest/Makefile
+
+The client has many small units, building it takes about one minute.
+
+The generated files are in client/generated and server/generated.
+
+----------
+The client
+----------
+
+The public service uses HTTPS, so AWS must be configured with the SSL support:
+
+     $ make SOCKET=openssl setup build
+
+The client must be started from its directory, where AWS finds cert.pem, the
+certificate of the client. The certificate of the service is checked:
+
+     $ cd rest/client
+
+     $ ./rates convert 100 EUR USD
+     $ ./rates convert 100 EUR USD 2024-01-15
+     $ ./rates list EUR USD,GBP,CHF
+     $ ./rates currency JPY
+
+An error of the service is displayed with its HTTP status, for example when
+the currency is not known:
+
+     $ ./rates convert 100 EUR ZZZ
+
+The strings in AWS are 8-bit, a character of a name which is not in Latin-1 is
+displayed as a question mark.
+
+Without SSL support the client can be used through a proxy running locally and
+forwarding the requests to https://api.frankfurter.dev:
+
+     $ ./rates -u http://localhost:8081 convert 100 EUR USD
+
+What to look at:
+
+   frankfurter.json   The OpenAPI document of the service, version 2.1.1.
+                      This is a copy, to build the demo without network
+                      access. It can be updated with:
+
+                      $ curl -o frankfurter.json \
+                          https://api.frankfurter.dev/v2/openapi.json
+
+   cert.pem           The certificate of the client, needed by the default SSL
+                      configuration of AWS. This is a test certificate, it is
+                      not used to identify the client.
+
+   rates.adb          The main program. The call to the service is a call to
+                      an Ada function, see Service.getRate. It also shows
+                      optional parameters, a connection used for many calls,
+                      a timeout and the handling of errors.
+
+Frankfurter is a free and open-source service, which does not need an API key.
+See https://frankfurter.dev. Its OpenAPI document is distributed under the MIT
+license, see LICENSE.frankfurter.
+
+----------
+The server
+----------
+
+It must be started from its directory:
+
+     $ cd rest/server
+     $ ./exchange_server
+
+Then open http://localhost:8080 with a Web browser. For each action, the page
+displays the command doing the same with the REST service. Press Q to stop the
+server.
+
+The page and the REST service use the same Ada package, so an order made with
+one is seen by the other. Reload the page to see the changes made with the
+service.
+
+The service can also be called with any HTTP client:
+
+     $ curl http://localhost:8080/api/rates
+
+     $ curl "http://localhost:8080/api/convert/EUR/USD?Given=100"
+
+     $ curl -H "Content-Type: application/json" \
+         -d '{"Source": "EUR", "Target": "GBP", "Given": 50}' \
+         http://localhost:8080/api/orders
+
+     $ curl http://localhost:8080/api/orders/1
+
+     $ curl -X DELETE http://localhost:8080/api/orders/1
+
+And to see some errors:
+
+     $ curl http://localhost:8080/api/orders/99
+
+     $ curl "http://localhost:8080/api/convert/EUR/USD?Given=-1"
+
+The rates are fixed values, not real ones. They can be changed, but nothing is
+saved when the server stops.
+
+What to look at:
+
+   exchange.ads          The Ada spec of the service. The annotations give the
+                         method and the path of each operation.
+
+   exchange.adb          The implementation, without any code about HTTP or
+                         JSON.
+
+   exchange_web.adb      The Web page. It is made of web blocks which call the
+                         package Exchange directly. The current conversion is
+                         kept in the context of the page.
+
+   web/                  The templates of the web blocks and of the answers to
+                         the actions. The actions are described by attributes
+                         (data-aws-on...), there is no specific JavaScript. See
+                         "Declarative actions" in the AWS documentation.
+
+   exchange_server.adb   The main program. It adds the Web page and the OpenAPI
+                         document to the generated routes, and gives the HTTP
+                         status for the exceptions of the package Exchange.
+
+The document http://localhost:8080/openapi.json can be used to generate a
+client in Ada with openapi2aws, or with other tools for other languages.

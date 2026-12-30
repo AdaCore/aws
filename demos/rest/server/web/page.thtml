@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+   <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Exchange office</title>
+      <link rel="stylesheet" href="/exchange.css">
+      @@INCLUDE@@ ../../../../web_elements/javascripts/aws.tjs
+   </head>
+   <body>
+      @@--  The context id is set explicitly as an inline style is not allowed
+      @@--  by the Content-Security-Policy of this page.
+      <div id="CTX_WB" hidden>@_CTX_WB_@</div>
+
+      <header>
+         <h1>Exchange office</h1>
+         <p>The Ada package <code>Exchange</code> is used by this page and by
+            the REST service, described by its
+            <a href="/openapi.json">OpenAPI document</a>. An order made with
+            one is seen by the other.</p>
+      </header>
+
+      <main>
+         @_CONVERT_BLOCK_@
+         @_ORDERS_BLOCK_@
+         @_RATES_BLOCK_@
+         <section>
+            <h2>With the REST service</h2>
+            <p class="help">The command doing the same as your last action.
+               Reload the page to see the changes made with it.</p>
+            <pre id="rest" aria-live="polite">@_WEB_ESCAPE:REST_@</pre>
+         </section>
+      </main>
+   </body>
+</html>

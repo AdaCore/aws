@@ -1,0 +1,7 @@
+<section>
+<h2>Orders</h2>
+<div id="orders">
+@@INCLUDE@@ order_list.thtml
+</div>
+<p id="order_message" aria-live="polite"></p>
+</section>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<response>
+   <replace id="orders"><![CDATA[
+@@INCLUDE@@ order_list.thtml
+]]></replace>
+   <replace id="order_message"><![CDATA[
+@@INCLUDE@@ message.thtml
+]]></replace>
+   <replace id="rest">@_WEB_ESCAPE:WEB_ESCAPE:REST_@</replace>
+</response>

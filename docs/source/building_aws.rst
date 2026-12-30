@@ -250,6 +250,11 @@ Here are a short description of them:
   A demo using the resource feature. This Web Server embedded a `PNG`
   image and an `HTML` page. The executable is self contained.
 
+*rest*
+  A client for a public `REST` service generated from its `OpenAPI` document,
+  and a `REST` server generated from an Ada spec, with a Web page made of web
+  blocks. See :ref:`Using_REST` and :ref:`Declarative_actions`.
+
 *runme*
   An example that test many `AWS` features.
 

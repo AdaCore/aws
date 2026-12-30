@@ -1,0 +1,38 @@
+<section>
+<h2>Change money</h2>
+<p class="help">The result is updated when a value is changed. Try a negative
+   amount to see an error.</p>
+<form id="exchange" novalidate data-aws-on="submit" data-aws-method="post"
+      data-aws-url="/web/order">
+   <div data-aws-on="input" data-aws-method="post" data-aws-url="/web/convert"
+        data-aws-fields="exchange" data-aws-delay="300">
+      <label>Amount
+         <input type="number" step="any" name="given"
+                value="@_WEB_ESCAPE:GIVEN_@"></label>
+      <label>From
+         <select name="source">
+@@TABLE@@
+@@IF@@ @_CODE_@ = @_SOURCE_@
+            <option selected>@_CODE_@</option>
+@@ELSE@@
+            <option>@_CODE_@</option>
+@@END_IF@@
+@@END_TABLE@@
+         </select></label>
+      <label>To
+         <select name="target">
+@@TABLE@@
+@@IF@@ @_CODE_@ = @_TARGET_@
+            <option selected>@_CODE_@</option>
+@@ELSE@@
+            <option>@_CODE_@</option>
+@@END_IF@@
+@@END_TABLE@@
+         </select></label>
+   </div>
+   <p id="result" aria-live="polite">
+@@INCLUDE@@ result.thtml
+   </p>
+   <button type="submit">Order</button>
+</form>
+</section>
