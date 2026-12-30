@@ -260,7 +260,16 @@ package body AWS.Net.SSL is
    --  Prefix is the type of file key or certificate that was expected
 
    procedure Do_Handshake (Socket : in out Socket_Type; Success : out Boolean);
-   --  Perform SSL handshake
+   --  Perform SSL handshake with the handshake timeout
+
+   procedure Handshake (Socket : Socket_Type; Success : out Boolean);
+   --  Perform SSL handshake with the current timeout of the socket. Raise
+   --  Socket_Error if the certificate of the peer is not valid.
+
+   procedure Deferred_Handshake (Socket : Socket_Type);
+   --  Perform SSL handshake on the first read or write if it has not been done
+   --  yet. The plain connection is closed if the handshake fails, but not on
+   --  timeout as the handshake can then be continued by the next call.
 
    function Error_Stack return String renames Certificate.Impl.Error_Stack;
    --  Returns error stack of the last SSL error in multiple lines
@@ -516,8 +525,7 @@ package body AWS.Net.SSL is
       -----------------------
 
       procedure Secure_Connection is
-         Success : Boolean;
-         Res     : C.int;
+         Res : C.int;
       begin
          if Socket.Config = null then
             Socket.Config := Get_Default_Client_Config;
@@ -551,16 +559,6 @@ package body AWS.Net.SSL is
          end if;
 
          Set_Connect_State (Socket, Host);
-
-         if Wait then
-            --  Do handshake only in case of wait connection completion
-
-            Do_Handshake (Socket, Success);
-
-            if not Success then
-               Raise_Socket_Error (Socket, Error_Stack);
-            end if;
-         end if;
       end Secure_Connection;
 
    begin
@@ -570,13 +568,44 @@ package body AWS.Net.SSL is
          Secure_Connection;
       exception
          when others =>
-            --  The certificate has been refused or the handshake has failed,
-            --  do not keep the plain connection open.
+            --  Do not keep the plain connection open
 
             Net.Std.Shutdown (NSST (Socket));
             raise;
       end;
+
+      if Wait then
+         --  Do handshake only in case of wait connection completion
+
+         Do_Handshake (Socket);
+      end if;
    end Connect;
+
+   ------------------------
+   -- Deferred_Handshake --
+   ------------------------
+
+   procedure Deferred_Handshake (Socket : Socket_Type) is
+      Success : Boolean;
+   begin
+      if TSSL.SSL_is_init_finished (Socket.SSL) /= 0 then
+         return;
+      end if;
+
+      Handshake (Socket, Success);
+
+      if not Success then
+         Raise_Socket_Error (Socket, Error_Stack);
+      end if;
+
+   exception
+      when E : others =>
+         if not Is_Timeout (E) then
+            Net.Std.Shutdown (NSST (Socket));
+         end if;
+
+         raise;
+   end Deferred_Handshake;
 
    --------------------
    -- DH_Generate_cb --
@@ -595,48 +624,10 @@ package body AWS.Net.SSL is
    ------------------
 
    procedure Do_Handshake
-     (Socket : in out Socket_Type; Success : out Boolean)
-   is
-      use TSSL;
-      Res  : C.int;
-      SRes : C.long;
+     (Socket : in out Socket_Type; Success : out Boolean) is
    begin
-      Success := False;
       Socket.Set_Timeout (Socket.Config.Get_Handshake_Timeout);
-
-      loop
-         Res := SSL_do_handshake (Socket.SSL);
-
-         Success := Res = 1;
-
-         exit when Success;
-
-         case SSL_get_error (Socket.SSL, Res) is
-            when SSL_ERROR_WANT_READ  => Socket_Read (Socket);
-            when SSL_ERROR_WANT_WRITE => Socket_Write (Socket);
-            when others               => exit;
-         end case;
-      end loop;
-
-      if Success and then Socket.Config.Get_Check_Certificate then
-         --  And also check SSL context
-
-         SRes := SSL_get_verify_result (Socket.SSL);
-
-         if SRes /= X509_V_OK then
-            declare
-               Err : constant Cstr.chars_ptr :=
-                       X509_verify_cert_error_string (SRes);
-            begin
-               Raise_Socket_Error
-                 (Socket, "certificate verification error : ("
-                  & AWS.Utils.Image (Natural (SRes)) & ") "
-                  & Cstr.Value (Err));
-            end;
-         end if;
-      end if;
-
-      Socket_Write (Socket);
+      Handshake (Socket, Success);
    end Do_Handshake;
 
    procedure Do_Handshake (Socket : in out Socket_Type) is
@@ -647,6 +638,14 @@ package body AWS.Net.SSL is
       if not Success then
          Raise_Socket_Error (Socket, Error_Stack);
       end if;
+
+   exception
+      when others =>
+         --  The certificate has been refused, or the handshake has failed or
+         --  timed out, do not keep the plain connection open.
+
+         Net.Std.Shutdown (NSST (Socket));
+         raise;
    end Do_Handshake;
 
    --------------
@@ -937,6 +936,50 @@ package body AWS.Net.SSL is
       return Config;
    end Get_Default_Server_Config;
 
+   ---------------
+   -- Handshake --
+   ---------------
+
+   procedure Handshake (Socket : Socket_Type; Success : out Boolean) is
+      use TSSL;
+      Res  : C.int;
+      SRes : C.long;
+   begin
+      loop
+         Res := SSL_do_handshake (Socket.SSL);
+
+         Success := Res = 1;
+
+         exit when Success;
+
+         case SSL_get_error (Socket.SSL, Res) is
+            when SSL_ERROR_WANT_READ  => Socket_Read (Socket);
+            when SSL_ERROR_WANT_WRITE => Socket_Write (Socket);
+            when others               => exit;
+         end case;
+      end loop;
+
+      if Success and then Socket.Config.Get_Check_Certificate then
+         --  And also check SSL context
+
+         SRes := SSL_get_verify_result (Socket.SSL);
+
+         if SRes /= X509_V_OK then
+            declare
+               Err : constant Cstr.chars_ptr :=
+                       X509_verify_cert_error_string (SRes);
+            begin
+               Raise_Socket_Error
+                 (Socket, "certificate verification error : ("
+                  & AWS.Utils.Image (Natural (SRes)) & ") "
+                  & Cstr.Value (Err));
+            end;
+         end if;
+      end if;
+
+      Socket_Write (Socket);
+   end Handshake;
+
    -----------------
    -- Init_Random --
    -----------------
@@ -1077,6 +1120,8 @@ package body AWS.Net.SSL is
       Len   : C.int;
       First : Stream_Element_Offset := Data'First;
    begin
+      Deferred_Handshake (Socket);
+
       loop
          Len := TSSL.SSL_read
                   (Socket.SSL, Data (First)'Address,
@@ -1200,6 +1245,8 @@ package body AWS.Net.SSL is
          Last := Last_Index (Data'First, 0);
          return;
       end if;
+
+      Deferred_Handshake (Socket);
 
       if not RW.Can_Wait then
          declare

@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2002-2024, AdaCore                     --
+--                     Copyright (C) 2002-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -258,6 +258,8 @@ package AWS.Net.SSL is
    --  Wait for a SSL/TLS handshake to take place. You need to call this
    --  routine if you have converted a standard socket to secure one and need
    --  to get the peer certificate.
+   --  If the handshake fails, whether it is done by this routine or by the
+   --  first Read/Write, Socket_Error is raised and the connection is closed.
 
    function Version (Build_Info : Boolean := False) return String;
    --  Returns version information

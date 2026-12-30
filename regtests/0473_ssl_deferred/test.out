@@ -1,0 +1,12 @@
+DO_SEND a.wild.test SECURE: accepted, open, server: data received, closed
+DO_SEND other.test SECURE: refused, closed, server: closed
+DO_SEND other.test SECURE NO_CHECK: accepted, open, server: data received, closed
+DO_SEND a.wild.test PLAIN: refused, closed, server: closed
+DO_RECEIVE a.wild.test SECURE: accepted, open, server: closed
+DO_RECEIVE other.test SECURE: refused, closed, server: closed
+DO_RECEIVE other.test SECURE NO_CHECK: accepted, open, server: closed
+DO_RECEIVE a.wild.test PLAIN: refused, closed, server: closed
+DO_HANDSHAKE a.wild.test SECURE: accepted, open, server: closed
+DO_HANDSHAKE other.test SECURE: refused, closed, server: closed
+DO_HANDSHAKE other.test SECURE NO_CHECK: accepted, open, server: closed
+DO_HANDSHAKE a.wild.test PLAIN: refused, closed, server: closed

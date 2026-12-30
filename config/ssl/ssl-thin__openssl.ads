@@ -931,6 +931,9 @@ package SSL.Thin is
    function SSL_do_handshake (SSL : SSL_Handle) return int
      with Import, Convention => C, External_Name => "SSL_do_handshake";
 
+   function SSL_is_init_finished (SSL : SSL_Handle) return int
+     with Import, Convention => C, External_Name => "SSL_is_init_finished";
+
    function SSL_want (S : SSL_Handle) return int
      with Import, Convention => C, External_Name => "SSL_want";
 
