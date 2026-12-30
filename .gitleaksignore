@@ -146,6 +146,7 @@ ee8a13d7a60aa2a326fcd95951c4ea5d59edf3c1:regtests/0351_smtp_starttls/cert.pem:pr
 4cd2f654639095bb714d847e52b0abd4de0be837:regtests/0363_ssl_check_certs/cert.pem:private-key:70
 8fb7b3ab701857023dc1046b434f625fd75998a7:regtests/0363_ssl_check_certs/cert.pem:private-key:70
 2a394f542635e2bff007a56f2766b45a87ff2fc8:regtests/0449_h2_tls_close/cert.pem:private-key:70
+b98fe6b4b89f3bfa90791b258aa6888d6ca835dd:regtests/0472_ssl_wildcard/server.key:private-key:1
 093f4609ebeb87419001b5e7dd6cc91555f26cd8:regtests/client.pem:private-key:1
 70f131d85da06c11d941af051f3a87f531364502:regtests/client.pem:private-key:1
 eda7b7c19db7636c5379e993e76c5f7c0cdfc88d:workspace/http2/cert.pem:private-key:69
