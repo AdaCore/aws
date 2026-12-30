@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2003-2025, AdaCore                     --
+--                     Copyright (C) 2003-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -388,7 +388,6 @@ package body SOAP.WSDL is
          when P_Date               => return "SOAP.Types.Local_Date";
          when P_Time               => return "SOAP.Types.Local_Time";
          when P_B64                => return "String";
-         when P_Any_URI            => return "String";
          when P_Character          => return "Character";
          when P_Unsigned_Long      => return "SOAP.Types.Unsigned_Long";
          when P_Unsigned_Int       => return "SOAP.Types.Unsigned_Int";
@@ -400,7 +399,7 @@ package body SOAP.WSDL is
             else
                return "SOAP.Types.Object'Class";
             end if;
-         when P_String | P_Token | P_Normalized_String =>
+         when P_String | P_Token | P_Normalized_String | P_Any_URI =>
             if Constrained then
                return "Unbounded_String";
             else

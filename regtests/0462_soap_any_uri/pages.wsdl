@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wsdl:definitions name="Pages"
+   targetNamespace="http://soapaws/Pages_def/"
+   xmlns:tns="http://soapaws/Pages_def/"
+   xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+   xmlns:soapenc="http://schemas.xmlsoap.org/soap/encoding/"
+   xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+   xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+   xmlns:n1="http://soapaws/Pages_pkg/">
+
+   <wsdl:types>
+      <schema xmlns="http://www.w3.org/2001/XMLSchema"
+         targetNamespace="http://soapaws/Pages_pkg/">
+
+         <xsd:complexType name="Links">
+            <xsd:sequence>
+               <xsd:element name="x" type="xsd:anyURI"
+                    minOccurs="0" maxOccurs="unbounded"/>
+            </xsd:sequence>
+         </xsd:complexType>
+
+         <xsd:complexType name="Page">
+            <xsd:all>
+               <xsd:element name="Name" type="xsd:string"/>
+               <xsd:element name="Where" type="xsd:anyURI"/>
+               <xsd:element name="See" type="n1:Links"/>
+            </xsd:all>
+         </xsd:complexType>
+      </schema>
+   </wsdl:types>
+
+   <wsdl:message name="Echo_Request">
+      <wsdl:part name="Item" type="n1:Page"/>
+      <wsdl:part name="Base" type="xsd:anyURI"/>
+   </wsdl:message>
+
+   <wsdl:message name="Echo_Response">
+      <wsdl:part name="Echo_Result" type="n1:Page"/>
+   </wsdl:message>
+
+   <wsdl:portType name="Pages_PortType">
+      <wsdl:operation name="Echo">
+         <wsdl:input message="tns:Echo_Request"/>
+         <wsdl:output message="tns:Echo_Response"/>
+      </wsdl:operation>
+   </wsdl:portType>
+
+   <wsdl:binding name="Pages_Binding" type="tns:Pages_PortType">
+      <soap:binding style="rpc"
+         transport="http://schemas.xmlsoap.org/soap/http"/>
+
+      <wsdl:operation name="Echo">
+         <soap:operation soapAction="Echo"/>
+         <wsdl:input>
+            <soap:body
+               encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"
+               namespace="http://soapaws/Pages_def/"
+               use="encoded"/>
+         </wsdl:input>
+         <wsdl:output>
+            <soap:body
+               encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"
+               namespace="http://soapaws/Pages_def/"
+               use="encoded"/>
+         </wsdl:output>
+      </wsdl:operation>
+   </wsdl:binding>
+
+   <wsdl:service name="Pages_Service">
+      <wsdl:port name="Pages_Port" binding="tns:Pages_Binding">
+         <soap:address location="http://localhost/"/>
+      </wsdl:port>
+   </wsdl:service>
+</wsdl:definitions>

@@ -41,7 +41,10 @@
 @@--
 @@ELSE@@ @@-- NOT ARRAY
 @@--
-@@IF@@ @_RF_KIND_@ = K_SIMPLE
+@@IF@@ @_RF_KIND_@ = K_SIMPLE and @_RF_TYPE_KIND_@ = P_ANY_URI
+@@-- To_SOAP_Object is ambiguous for a String
+@_$1_@@_$2_@SOAP.Utils.AnyURI
+@@ELSIF@@ @_RF_KIND_@ = K_SIMPLE
 @_$1_@@_$2_@SOAP.Utils.To_SOAP_Object
 @@ELSIF@@ @_RF_KIND_@ = K_DERIVED
 @_$1_@@_$2_@Standard.@_SERVICE_NAME_@.Types.From_@_RF_Q_NAME_@_To_SOAP_Object

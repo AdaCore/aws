@@ -1,0 +1,9 @@
+<S xsi:type="xsd:string">&lt;&amp;&gt;</S>
+<NS xsi:type="xsd:normalizedString">&lt;&amp;&gt;</NS>
+<T xsi:type="xsd:token">&lt;&amp;&gt;</T>
+<U xsi:type="xsd:anyURI">http://host/?a=1&amp;b=&apos;2&apos;</U>
+home http://localhost/a?b=1&c=%20
+  urn:a
+site http://localhost/a?b=1&c=%20
+  urn:a
+  urn:b
