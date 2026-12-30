@@ -128,6 +128,12 @@ package body AWS.Client.HTTP_Utils is
      with Pre => not Connection.H2_Preface_Sent;
    --  Send connection preface and get response from server
 
+   function Encoded_Path (Connection : HTTP_Connection) return String;
+   --  Returns the path of the URL given to create the connection. It is
+   --  still encoded, only the spaces are replaced by %20, as the original
+   --  encoding cannot be found back from the decoded path in Host_URL: an
+   --  encoded slash is not a segment separator (RFC 3986, 2.2).
+
    procedure Next_Stream_Id (Connection : in out HTTP_Connection);
    --  Update client's stream-id to next value
 
@@ -502,6 +508,35 @@ package body AWS.Client.HTTP_Utils is
          Net.Free (Connection.Socket);
       end if;
    end Disconnect;
+
+   ------------------
+   -- Encoded_Path --
+   ------------------
+
+   function Encoded_Path (Connection : HTTP_Connection) return String is
+      --  As done by AWS.URL.Parse, a backslash is taken as a slash
+      Host  : constant String :=
+                Strings.Fixed.Translate
+                  (To_String (Connection.Host),
+                   Strings.Maps.To_Mapping ("\", "/"));
+      Stop  : constant Natural :=
+                Strings.Fixed.Index (Host, Strings.Maps.To_Set ("?#"));
+      Last  : constant Natural := (if Stop = 0 then Host'Last else Stop - 1);
+      First : Natural := Strings.Fixed.Index (Host (1 .. Last), "//");
+   begin
+      --  Skip the authority
+
+      if First /= 0 then
+         First := Strings.Fixed.Index (Host (First + 2 .. Last), "/");
+      end if;
+
+      if First = 0 then
+         return "/";
+      else
+         return AWS.URL.Encode
+           (Host (First .. Last), Strings.Maps.To_Set (" "));
+      end if;
+   end Encoded_Path;
 
    ------------------
    -- Get_H2_Frame --
@@ -1935,9 +1970,14 @@ package body AWS.Client.HTTP_Utils is
       --  Returns "Keep-Alive" is we have a persistent connection and "Close"
       --  otherwise.
 
-      function Encoded_URI (Str : String) return String is
-        (Strings.Fixed.Translate (Str, Strings.Maps.To_Mapping (" ", "+")));
-      --  Returns URI encoded (' ' -> '+')
+      function Encoded_URI (Str : String) return String;
+      --  Returns Str with the spaces encoded, as %20 in the path and as a plus
+      --  sign in the query. A plus sign in the path is not the encoding of a
+      --  space (RFC 3986, 2.1 and 3.3).
+
+      function Request_Target return String;
+      --  Returns the path and the query of the request, taken from the URL of
+      --  the connection if URI is empty.
 
       -----------------
       -- Add_Missing --
@@ -1958,6 +1998,22 @@ package body AWS.Client.HTTP_Utils is
       end Add_Missing;
 
       -----------------
+      -- Encoded_URI --
+      -----------------
+
+      function Encoded_URI (Str : String) return String is
+         Query : constant Natural := Strings.Fixed.Index (Str, "?");
+         Last  : constant Natural :=
+                   (if Query = 0 then Str'Last else Query - 1);
+      begin
+         return AWS.URL.Encode
+                  (Str (Str'First .. Last), Strings.Maps.To_Set (" "))
+           & Strings.Fixed.Translate
+               (Str (Last + 1 .. Str'Last),
+                Strings.Maps.To_Mapping (" ", "+"));
+      end Encoded_URI;
+
+      -----------------
       -- Persistence --
       -----------------
 
@@ -1969,6 +2025,20 @@ package body AWS.Client.HTTP_Utils is
             return "Close";
          end if;
       end Persistence;
+
+      --------------------
+      -- Request_Target --
+      --------------------
+
+      function Request_Target return String is
+      begin
+         if URI = "" then
+            return Encoded_Path (Connection)
+              & AWS.URL.Parameters (Connection.Host_URL);
+         else
+            return Encoded_URI (URI);
+         end if;
+      end Request_Target;
 
       Host_Address : constant String :=
                        AWS.URL.Host
@@ -2006,70 +2076,38 @@ package body AWS.Client.HTTP_Utils is
          --  In both cases we want to send the pathname only, we are not
          --  required to send the absolute path.
 
-         if URI = "" then
-            if Is_H2 then
-               Set_Header
-                 (Connection.F_Headers,
-                  Messages.Path2_Token,
-                  Encoded_URI
-                    (AWS.URL.Pathname_And_Parameters (Connection.Host_URL)));
-            else
-               Set_Header
-                 (Connection.F_Headers,
-                  Method,
-                  Encoded_URI
-                    (AWS.URL.Pathname_And_Parameters (Connection.Host_URL))
-                     & ' ' & AWS.HTTP_Version);
-            end if;
-
+         if Is_H2 then
+            Set_Header
+              (Connection.F_Headers, Messages.Path2_Token, Request_Target);
          else
-            if Is_H2 then
-               Set_Header
-                 (Connection.F_Headers,
-                  Messages.Path2_Token,
-                  Encoded_URI (URI));
-            else
-               Set_Header
-                 (Connection.F_Headers,
-                  Method, Encoded_URI (URI) & ' ' & AWS.HTTP_Version);
-            end if;
+            Set_Header
+              (Connection.F_Headers,
+               Method, Request_Target & ' ' & AWS.HTTP_Version);
          end if;
 
       else
          --  We have a proxy configured, in thoses case we want to send the
-         --  absolute path and parameters.
+         --  absolute path and parameters:
+         --
+         --  GET http://<host>[:port]/URI HTTP/1.1
+         --
+         --  The user information and the fragment are not part of the target
+         --  (RFC 9110, 4.2.4 and 7.1).
 
-         if URI = "" then
+         declare
+            Target : constant String :=
+                       URL.Protocol_Name (Connection.Host_URL) & "://"
+                       & Host_Address & Request_Target;
+         begin
             if Is_H2 then
                Set_Header
-                 (Connection.F_Headers,
-                  Messages.Path2_Token,
-                  Encoded_URI (AWS.URL.URL (Connection.Host_URL)));
+                 (Connection.F_Headers, Messages.Path2_Token, Target);
             else
                Set_Header
                  (Connection.F_Headers,
-                  Method,
-                  Encoded_URI (AWS.URL.URL (Connection.Host_URL))
-                               & ' ' & AWS.HTTP_Version);
+                  Method, Target & ' ' & AWS.HTTP_Version);
             end if;
-
-         else
-            --  Send GET http://<host>[:port]/URI HTTP/1.1
-
-            if Is_H2 then
-               Set_Header
-                 (Connection.F_Headers,
-                  Messages.Path2_Token,
-                  URL.Protocol_Name (Connection.Host_URL) & "://"
-                  & Host_Address & Encoded_URI (URI));
-            else
-               Set_Header
-                 (Connection.F_Headers,
-                  Method,
-                  URL.Protocol_Name (Connection.Host_URL) & "://"
-                  & Host_Address & Encoded_URI (URI) & ' ' & AWS.HTTP_Version);
-            end if;
-         end if;
+         end;
       end if;
 
       --  Request headers have priority over the connection headers and
@@ -2108,7 +2146,7 @@ package body AWS.Client.HTTP_Utils is
            (Connection,
             Messages.Proxy_Authorization_Token,
             Connection.Auth (Proxy),
-            URI,
+            Request_Target,
             Method);
       end if;
 
@@ -2152,7 +2190,7 @@ package body AWS.Client.HTTP_Utils is
         (Connection,
          Messages.Authorization_Token,
          Connection.Auth (WWW),
-         URI,
+         Request_Target,
          Method);
    end Open_Set_Common_Header;
 
@@ -2927,43 +2965,12 @@ package body AWS.Client.HTTP_Utils is
                Realm : constant String := To_String (Data.Realm);
                QOP   : constant String := To_String (Data.QOP);
 
-               function Get_URI return String;
-               --  Returns the real URI where the request is going to be
-               --  sent. It is either Open_Set_Common_Header.URI parameter
-               --  if it exists (without the HTTP parameters part), or URI
-               --  part of the Connection.Connect_URL field.
-
                function QOP_Data return String;
                --  Returns string with qop, cnonce and nc parameters
                --  if qop parameter exists in the server auth request,
                --  or empty string if not [RFC 2617 - 3.2.2].
 
                Response : AWS.Digest.Digest_String;
-
-               -------------
-               -- Get_URI --
-               -------------
-
-               function Get_URI return String is
-                  URI_Last : Natural;
-               begin
-                  if URI = "" then
-                     return URL.Path (Connection.Connect_URL)
-                       & URL.File (Connection.Connect_URL);
-                  else
-                     URI_Last := Strings.Fixed.Index (URI, "?");
-
-                     if URI_Last = 0 then
-                        URI_Last := URI'Last;
-                     else
-                        URI_Last := @ - 1;
-                     end if;
-
-                     return URI (URI'First .. URI_Last);
-                  end if;
-               end Get_URI;
-
-               URI : constant String := Get_URI;
 
                --------------
                -- QOP_Data --
