@@ -170,9 +170,8 @@ package WSDL2AWS.Generator is
    ----------
 
    procedure REST (O : in out Object; Tool_Name, Version : String);
-   --  Generate a REST server instead of a SOAP one, there is no stub in this
-   --  mode. Tool_Name and Version are the ones written into the header of the
-   --  units.
+   --  Generate a REST server and client instead of SOAP ones. Tool_Name and
+   --  Version are the ones written into the header of the units.
 
    procedure Set_Route (O : in out Object; Method, Path : String);
    --  Set the route of the next operation, to be called before New_Procedure.

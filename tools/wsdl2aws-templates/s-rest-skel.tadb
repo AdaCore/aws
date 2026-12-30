@@ -28,6 +28,7 @@ with SOAP.Name_Space;
 with SOAP.Parameters;
 with SOAP.Types.Set;
 with SOAP.Utils;
+with SOAP.WSDL.Schema;
 
 package body @_UNIT_NAME_@.Server is
 
@@ -56,18 +57,20 @@ package body @_UNIT_NAME_@.Server is
    begin
 @@IF@@ @_HAS_INPUT_@
       declare
-         REST_Name : constant String := "@_SOAP_PROC_@";
+         REST_Name   : constant String := "@_SOAP_PROC_@";
+         REST_Schema : SOAP.WSDL.Schema.Definition
+                         renames @_UNIT_NAME_@.Schema;
 
          Params : constant SOAP.Parameters.List :=
                     SOAP.Parameters.Empty_List
 @@TABLE'TERSE@@
 @@IF@@ @_IP_LOCATION_@ = IN_PATH
                     & SOAP.Message.JSON.Load_Parameter
-                        (Path, "@_IP_NAME_@", REST_Name, Schema)
+                        (Path, "@_IP_NAME_@", REST_Name, REST_Schema)
 @@ELSIF@@ @_IP_LOCATION_@ = IN_QUERY
                     & SOAP.Message.JSON.Load_Parameter
                         (AWS.Status.Parameters (Request),
-                         "@_IP_NAME_@", REST_Name, Schema)
+                         "@_IP_NAME_@", REST_Name, REST_Schema)
 @@END_IF@@
 @@END_TABLE@@
 @@IF@@ @_HAS_BODY_@
@@ -78,7 +81,7 @@ package body @_UNIT_NAME_@.Server is
                            (AWS.Translator.To_String
                               (AWS.Status.Binary_Data (Request)),
                             REST_Name,
-                            Schema))
+                            REST_Schema))
 @@END_IF@@
                     ;
 @@TABLE'TERSE@@

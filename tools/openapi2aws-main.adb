@@ -46,6 +46,7 @@ procedure OpenAPI2AWS.Main is
    Endpoint  : Unbounded_String;
    Has_CB    : Boolean := False;
    Has_Main  : Boolean := False;
+   Has_Skel  : Boolean := True;
    Has_Spec  : Boolean := False;
    Is_Quiet  : Boolean := False;
 
@@ -73,7 +74,7 @@ procedure OpenAPI2AWS.Main is
 
       loop
          case GNAT.Command_Line.Getopt
-           ("cb d e: http2 main: q s: spec: types:")
+           ("cb d e: http2 main: noskel nostub q s: spec: types:")
          is
             when ASCII.NUL =>
                exit;
@@ -94,6 +95,14 @@ procedure OpenAPI2AWS.Main is
             when 'm' =>
                Gen.Main (GNAT.Command_Line.Parameter);
                Has_Main := True;
+
+            when 'n' =>
+               if GNAT.Command_Line.Full_Switch = "noskel" then
+                  Gen.No_Skel;
+                  Has_Skel := False;
+               else
+                  Gen.No_Stub;
+               end if;
 
             when 'q' =>
                Gen.Quiet;
@@ -129,6 +138,10 @@ procedure OpenAPI2AWS.Main is
          raise Syntax_Error
            with "callback can't be generated if no Ada spec specified";
 
+      elsif Has_CB and then not Has_Skel then
+         raise Syntax_Error
+           with "callback can't be generated if skeleton not generated";
+
       elsif Has_Main and then not Has_CB then
          raise Syntax_Error
            with "server main can't be generated if callback not generated";
@@ -159,6 +172,8 @@ procedure OpenAPI2AWS.Main is
       Put_Line ("   -e URL       Address (URL) of the server");
       Put_Line ("   -http2       Use HTTP/2 protocol");
       Put_Line ("   -main file   Generate the server's main procedure");
+      Put_Line ("   -noskel      Do not create the server units");
+      Put_Line ("   -nostub      Do not create the client units");
       Put_Line ("   -q           Quiet mode");
       Put_Line ("   -s name      Service name (default document title)");
       Put_Line ("   -spec  spec  Use procs/types from Ada spec");

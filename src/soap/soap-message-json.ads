@@ -135,6 +135,11 @@ package SOAP.Message.JSON is
    function Image (O : Types.Object'Class) return Unbounded_String;
    --  Returns the JSON value for O, the name of O is not part of the result
 
+   function Parameter_Image (O : Types.Object'Class) return String;
+   --  Returns the value of O to be used in the path or the query of a request,
+   --  this is the counterpart of Load_Parameter. The result is not encoded for
+   --  a URL. Data_Error is raised if this is not a simple type.
+
    function Image (M : Message.Object'Class) return String;
    function Image (M : Message.Object'Class) return Unbounded_String;
    --  Returns a JSON object with one field per parameter in M

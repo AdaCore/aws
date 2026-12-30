@@ -3097,7 +3097,6 @@ package body WSDL2AWS.Generator is
    procedure REST (O : in out Object; Tool_Name, Version : String) is
    begin
       O.REST      := True;
-      O.Gen_Stub  := False;
       O.Tool_Name := To_Unbounded_String (Tool_Name);
       O.Generator :=
         To_Unbounded_String (Tool_Name & " REST Generator v" & Version);

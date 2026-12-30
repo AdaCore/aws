@@ -1200,6 +1200,35 @@ package body SOAP.Message.JSON is
       return D.Parser.Parse_Next (D.Reader);
    end Next;
 
+   ---------------------
+   -- Parameter_Image --
+   ---------------------
+
+   function Parameter_Image (O : Types.Object'Class) return String is
+      Result : Unbounded_String;
+   begin
+      if O in Types.XSD_Any_Type'Class then
+         return Parameter_Image (Types.V (Types.XSD_Any_Type (O)).all);
+
+      elsif O in Types.Composite'Class or else O in Types.XSD_Null'Class then
+         Error (Types.Name (O), "a simple type is expected");
+      end if;
+
+      Append_Value (O, Result);
+
+      --  The text is used as is for the types mapped to a JSON string
+
+      if Element (Result, 1) /= '"' then
+         return To_String (Result);
+
+      elsif O in Types.SOAP_Enumeration'Class then
+         return Utils.To_Utf8 (Types.Image (O));
+
+      else
+         return Types.Image (O);
+      end if;
+   end Parameter_Image;
+
    ---------------
    -- Root_Type --
    ---------------

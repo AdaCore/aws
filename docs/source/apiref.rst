@@ -1126,6 +1126,20 @@ SOAP.Client
 
       \newpage
 
+.. _SOAP.Client.REST:
+
+SOAP.Client.REST
+================
+
+.. index:: SOAP.Client.REST
+
+.. literalinclude:: ../build/apirefs/soap-client-rest.ads
+   :language: ada
+
+.. raw:: latex
+
+      \newpage
+
 .. _SOAP.Dispatchers:
 
 SOAP.Dispatchers

@@ -1,0 +1,96 @@
+@@--  Client for calling a REST service
+@@--
+--  @_GENERATOR_@
+--
+--  AWS @_AWS_VERSION_@ - SOAP @_SOAP_VERSION_@
+--  This file was generated on @_NOW_@
+--  Template file s-rest-stub.tads
+--
+--  $ @_TOOL_NAME_@ @_OPTIONS_@
+@@-----------------------------------------------------------------------
+@@MACRO(CHECK_OPTIONAL_PARAMETER)@@
+@@INLINE(with Pre => )(\n      and then )()@@
+@@TABLE'ALIGN_ON(" in ")'TERSE@@
+@@IF@@ @_PARAMETER_MIN_@ = 0 and @_PARAMETER_MAX_@ = 1
+      @_PARAMETER_NAME_@.Length in 0 .. 1
+@@END_IF@@
+@@END_TABLE@@
+@@END_INLINE@@
+@@END_MACRO@@
+@@-----------------------------------------------------------------------
+
+pragma Ada_2022;
+pragma Warnings (Off);
+pragma Style_Checks (Off);
+
+with Ada.Calendar;
+
+with SOAP.Client.REST;
+with SOAP.Types;
+
+with @_UNIT_NAME_@.Types;
+
+@@INLINE(--  )(\n--  )(\n)@@
+      @_WRAP(70):SERVICE_DOCUMENTATION_@
+@@END_INLINE@@
+package @_UNIT_NAME_@.Client is
+
+   use @_UNIT_NAME_@.Types;
+
+   REST_Error : exception renames SOAP.Client.REST.REST_Error;
+   --  Raised by the routines below if the service returns an error, see
+   --  SOAP.Client.REST.Status_Code to get the status code.
+@@TABLE@@
+
+@@IF@@ @_HAS_OUTPUT_@
+   function @_PROC_@
+@@ELSE@@
+   procedure @_PROC_@
+@@END_IF@@
+@@INLINE(     \()(;\n      )(\))@@
+@@TABLE'ALIGN_ON(":")'TERSE@@
+@@IF@@ @_PARAMETER_MIN_@ = 0 and @_PARAMETER_MAX_@ = 1
+      @_PARAMETER_NAME_@ : @_PARAMETER_TYPE_@ := []
+@@ELSE@@
+      @_PARAMETER_NAME_@ : @_PARAMETER_TYPE_@
+@@END_IF@@
+@@END_TABLE@@
+      Endpoint           : String := @_UNIT_NAME_@.URL
+      Timeouts           : AWS.Client.Timeouts_Values := @_UNIT_NAME_@.Timeouts
+@@END_INLINE@@
+@@IF@@ @_HAS_OUTPUT_@
+      return @_PROC_RETURN_TYPE_@
+    @_CHECK_OPTIONAL_PARAMETER()_@
+@@ELSE@@
+    @_CHECK_OPTIONAL_PARAMETER()_@
+@@END_IF@@
+   ;
+@@IF@@ @_HAS_OUTPUT_@
+   function @_PROC_@
+@@ELSE@@
+   procedure @_PROC_@
+@@END_IF@@
+@@INLINE(     \()(;\n      )(\))@@
+Connection : in out AWS.Client.HTTP_Connection
+@@TABLE'ALIGN_ON(":")'TERSE@@
+@@IF@@ @_PARAMETER_MIN_@ = 0 and @_PARAMETER_MAX_@ = 1
+      @_PARAMETER_NAME_@ : @_PARAMETER_TYPE_@ := []
+@@ELSE@@
+      @_PARAMETER_NAME_@ : @_PARAMETER_TYPE_@
+@@END_IF@@
+@@END_TABLE@@
+@@END_INLINE@@
+@@IF@@ @_HAS_OUTPUT_@
+      return @_PROC_RETURN_TYPE_@
+    @_CHECK_OPTIONAL_PARAMETER()_@
+@@ELSE@@
+    @_CHECK_OPTIONAL_PARAMETER()_@
+@@END_IF@@
+   ;
+@@INLINE(   --  )(\n   --  )()@@
+   @_WRAP(70):DOCUMENTATION_@
+@@END_INLINE@@
+   --  @_METHOD_@ @_PATH_@
+@@END_TABLE@@
+
+end @_UNIT_NAME_@.Client;

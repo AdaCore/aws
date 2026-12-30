@@ -252,14 +252,14 @@ ada2openapi
 
 .. _Generating_a_REST_server:
 
-Generating a REST server
-========================
+Generating a REST server and client
+===================================
 
 .. index:: openapi2aws
 
-`openapi2aws` generates the code of a server from an `OpenAPI` document. It
-shares its code generator with `wsdl2aws`, the types are the same for a `SOAP`
-and for a `REST` service.
+`openapi2aws` generates the code of a server and of a client from an `OpenAPI`
+document. It shares its code generator with `wsdl2aws`, the types are the same
+for a `SOAP` and for a `REST` service.
 
 .. _Using_openapi2aws:
 
@@ -284,6 +284,9 @@ This generates, for the service `Simple`:
 *Simple_REST.Server*
   A generic function for each operation. It reads the parameters, calls the
   formal routine and returns its result.
+
+*Simple_REST.Client*
+  The routines to call the service, see :ref:`REST_client`.
 
 *Simple_REST.CB*
   The instances of the generic functions with the routines of the package
@@ -328,6 +331,50 @@ The errors are returned as a `Problem` object, `RFC 9457`:
 
 *500*
   An exception has been raised by the routine of the user.
+
+.. _REST_client:
+
+Calling a REST service
+----------------------
+
+.. highlight:: ada
+
+The package `Simple_REST.Client` has two routines for each operation. The first
+one creates a connection for the call, its last parameters are the `URL` of the
+server and the timeouts. The second one uses a connection created with
+`AWS.Client.Create`, which can have a proxy, an authentication or use
+`HTTP/2`::
+
+ Result := Simple_REST.Client.Plus (50, 10);
+
+ Result := Simple_REST.Client.Plus
+   (50, 10, Endpoint => "http://localhost:8080");
+
+ AWS.Client.Create (Connection, "http://localhost:8080", Persistent => True);
+ Result := Simple_REST.Client.Plus (Connection, 50, 10);
+
+The `URL` of a call is used to find the server only: the full path of the
+operation, with the path of the server `URL`, is the one of the document.
+
+The exception `REST_Error` is raised if the service returns an error. The
+message has the status, the title and the detail of the `Problem` object. The
+function `SOAP.Client.REST.Status_Code` returns the status, 400 and 408 are
+also used by the client when the server cannot be reached or does not answer::
+
+ exception
+    when E : Simple_REST.Client.REST_Error =>
+       if SOAP.Client.REST.Status_Code (E) = AWS.Messages.S404 then
+
+`SOAP.Types.Data_Error` is raised if the result is not the one described in the
+document, and if the value of a parameter in the path is empty, `"."` or
+`".."`, as the request would be sent to another path.
+
+.. highlight:: sh
+
+A client does not need the Ada spec of the service, the types are created from
+the document when options *-spec* and *-types* are not used::
+
+ $ openapi2aws -noskel simple.json
 
 .. _SOAP_and_REST:
 
@@ -425,10 +472,16 @@ are:
   all the paths.
 
 *-http2*
-  Use the `HTTP/2` protocol for the server.
+  Use the `HTTP/2` protocol for the main procedure of the server.
 
 *-main file*
   Generate the main procedure of the server, option *-cb* must be used.
+
+*-noskel*
+  Do not generate the server units. This cannot be used with option *-cb*.
+
+*-nostub*
+  Do not generate the client units.
 
 *-q*
   Quiet mode (no output)
