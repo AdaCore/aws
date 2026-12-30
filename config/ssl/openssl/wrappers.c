@@ -103,7 +103,6 @@ void __aws_SSL_set_tmp_rsa_callback(SSL *ssl,
   SSL_set_tmp_rsa_callback(ssl, tmp_rsa_callback);
 }
 
-#if (OPENSSL_VERSION_NUMBER >= 0x10100000L)
 int __aws_SSL_library_init(void)
 {
   return OPENSSL_init_ssl(OPENSSL_INIT_SSL_DEFAULT, NULL);
@@ -143,48 +142,6 @@ void __aws_ERR_remove_state(int pid)
 {
   /* Not needed since OpenSSL 1.1.0, removed in OpenSSL 4.0 */
 }
-
-#else
-
-void __aws_ERR_remove_state(int pid)
-{
-  ERR_remove_state(pid);
-}
-
-int __aws_SSL_library_init(void)
-{
-  SSL_load_error_strings();
-  return SSL_library_init();
-}
-unsigned long __aws_OpenSSL_version_num(void)
-{
-  return SSLeay();
-}
-
-const char * __aws_OpenSSL_version(int t)
-{
-  return SSLeay_version(t);
-}
-
-void __aws_OPENSSL_thread_stop(void)
-{}
-
-const SSL_METHOD * __aws_TLS_method(void)
-{
-  return SSLv23_method();
-}
-
-const SSL_METHOD * __aws_TLS_server_method(void)
-{
-  return SSLv23_server_method();
-}
-
-const SSL_METHOD * __aws_TLS_client_method(void)
-{
-  return SSLv23_client_method();
-}
-
-#endif
 
 EVP_MD_CTX * __aws_EVP_MD_CTX_new(void)
 {
