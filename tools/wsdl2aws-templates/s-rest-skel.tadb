@@ -129,14 +129,6 @@ package body @_UNIT_NAME_@.Server is
 @@END_TABLE@@
       begin
 @@TABLE'TERSE@@
-@@IF@@ @_IP_KIND_@ = K_ARRAY and @_IP_MIN_@ = 0 and @_IP_MAX_@ = 1
-         if SOAP.Parameters.Exist (Params, "@_IP_NAME_@") then
-            @_IP_DECL_NAME_@ := From_Optional_SOAP_Object
-              (SOAP.Parameters.Argument (Params, "@_IP_NAME_@"));
-         end if;
-@@END_IF@@
-@@END_TABLE@@
-@@TABLE'TERSE@@
          if @_CHECK_CONDITION_@ then
             raise Bad_Request with "@_CHECK_MESSAGE_@";
          end if;

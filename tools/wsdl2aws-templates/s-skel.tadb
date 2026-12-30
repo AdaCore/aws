@@ -20,6 +20,7 @@
 @@END_MACRO@@
 @@-- ---------------------------------------------------------------------
 @@--
+pragma Ada_2022;
 pragma Warnings (Off);
 pragma Style_Checks (Off);
 
@@ -112,6 +113,11 @@ package body @_UNIT_NAME_@.Server is
 @@IF@@ @_IP_KIND_@ = K_ARRAY and @_IP_MIN_@ /= 0
          @_IP_DECL_NAME_@_@_IP_TYPE_NAME_@_Array : constant SOAP.Types.SOAP_Array :=
             SOAP.Parameters.Get (Params, "@_IP_NAME_@");
+@@ELSIF@@ @_IP_KIND_@ = K_ARRAY and @_IP_MAX_@ /= 1
+         @_IP_DECL_NAME_@_@_IP_TYPE_NAME_@_Array : constant SOAP.Types.SOAP_Array :=
+            (if SOAP.Parameters.Exist (Params, "@_IP_NAME_@")
+             then SOAP.Parameters.Get (Params, "@_IP_NAME_@")
+             else SOAP.Types.A (SOAP.Types.Set.Empty_Object, "@_IP_NAME_@"));
 @@ELSIF@@ (@_IP_KIND_@ = K_RECORD) and (@_IP_COMPOUND_SIZE_@ = 0)
 @@IF@@ @_IP_IS_ATTRIBUTE_@
          @_IP_DECL_NAME_@_@_IP_TYPE_NAME_@_Record : constant SOAP.Types.SOAP_Attribute :=
@@ -147,15 +153,6 @@ package body @_UNIT_NAME_@.Server is
                     @_PROC_@_CB.@_PROC_@;
 @@END_IF@@
       begin
-@@TABLE'TERSE'ALIGN_ON(":")@@
-@@IF@@ @_IP_KIND_@ = K_ARRAY and @_IP_MIN_@ = 0 and @_IP_MAX_@ = 1
-         --  @_IP_NAME_@
-         if SOAP.Parameters.Exist (Params, "@_IP_NAME_@") then
-            @_IP_NAME_@ := From_Optional_SOAP_Object
-              (SOAP.Parameters.Argument (Params, "@_IP_NAME_@"));
-         end if;
-@@END_IF@@
-@@END_TABLE@@
 @@IF@@ @_SINGLE_OUT_PARAMETER_@
          @_M_OUT_PARAMS()_@
 @@ELSE@@
@@ -163,15 +160,6 @@ package body @_UNIT_NAME_@.Server is
 @@END_IF@@
 @@ELSE@@
       begin
-@@TABLE'TERSE'ALIGN_ON(":")@@
-@@IF@@ @_IP_KIND_@ = K_ARRAY and @_IP_MIN_@ = 0 and @_IP_MAX_@ = 1
-         --  @_IP_NAME_@
-         if SOAP.Parameters.Exist (Params, "@_IP_NAME_@") then
-            @_IP_NAME_@ := From_Optional_SOAP_Object
-              (SOAP.Parameters.Argument (Params, "@_IP_NAME_@"));
-         end if;
-@@END_IF@@
-@@END_TABLE@@
 @@IF@@ @_HAS_INPUT_@
          @_PROC_@ (@_CB_PARAMETER_NAME_@);
 @@ELSE@@

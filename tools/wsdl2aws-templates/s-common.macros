@@ -168,7 +168,12 @@ To_@_IP_ADA_TYPE_@ (To_@_IP_BASE_TYPE_@_Type (@_QUALIFIED_ADA_TYPE(@_IP_ROOT_TYP
 @@-- ---------------------------------------------------------------------
 @@MACRO(GET_PARAMETERS_FROM_SOAP)@@
 @@IF@@ (@_IP_KIND_@ = K_ARRAY) and (@_IP_MIN_@ = 0) and (@_IP_MAX_@ = 1)
-@_IP_DECL_NAME_@ : @_IP_Q_NAME_@_Type
+@@-- an optional value, this must be done here to have it before the call
+@_IP_DECL_NAME_@ : constant @_IP_Q_NAME_@_Type :=
+           (if SOAP.Parameters.Exist (Params, "@_$1_@")
+            then From_Optional_SOAP_Object
+                   (SOAP.Parameters.Argument (Params, "@_$1_@"))
+            else [])
 @@ELSE@@
 @@IF@@ (@_IP_KIND_@ = K_ARRAY) or (@_IP_KIND_@ = K_RECORD)
 @_IP_DECL_NAME_@ : constant @_IP_Q_NAME_@_Type :=
