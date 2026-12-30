@@ -41,9 +41,10 @@ package OpenAPI2AWS.Parser is
    --  The supported documents are the ones written by ada2openapi. The main
    --  restrictions are:
    --
-   --     - The parameters are in the body, in a JSON object.
+   --     - The parameters are in the path, the query or, in a JSON object, in
+   --       the body.
    --
-   --     - The properties of an object are all required.
+   --     - The parameters and the properties of an object are all required.
    --
    --     - The objects, arrays and enumerations are named, that is described
    --       into the components of the document.

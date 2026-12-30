@@ -316,6 +316,22 @@ package body WSDL2AWS.Generator is
       O.Check_Texts := O.Check_Texts & Message;
    end Add_Check;
 
+   ------------------
+   -- Add_Location --
+   ------------------
+
+   procedure Add_Location (O : in out Object; Location : Parameter_Location)
+   is
+   begin
+      O.Locations := O.Locations & Location'Image;
+
+      if Location = In_Body then
+         O.Has_Body := True;
+      else
+         O.Has_URL := True;
+      end if;
+   end Add_Location;
+
    --------------
    -- Add_TagV --
    --------------
@@ -3142,6 +3158,9 @@ package body WSDL2AWS.Generator is
 
       Templates.Clear (O.Check_Conds);
       Templates.Clear (O.Check_Texts);
+      Templates.Clear (O.Locations);
+      O.Has_Body := False;
+      O.Has_URL  := False;
    end Set_Route;
 
    ------------------

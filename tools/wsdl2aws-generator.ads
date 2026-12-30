@@ -176,11 +176,17 @@ package WSDL2AWS.Generator is
 
    procedure Set_Route (O : in out Object; Method, Path : String);
    --  Set the route of the next operation, to be called before New_Procedure.
-   --  This also clears the checks added by the routine below.
+   --  This also clears the checks and locations added by the routines below.
 
    procedure Add_Check (O : in out Object; Condition, Message : String);
    --  Add a check on the parameters of the next operation. Condition is the
    --  Ada code which is true for a wrong request, Message is for the client.
+
+   type Parameter_Location is (In_Body, In_Path, In_Query);
+
+   procedure Add_Location (O : in out Object; Location : Parameter_Location);
+   --  Set the location of an input parameter of the next operation. To be
+   --  called for each parameter, in the same order as Input in New_Procedure.
 
 private
 
@@ -223,6 +229,9 @@ private
       Path         : Unbounded_String;
       Check_Conds  : Templates.Tag;    -- checks for the current operation
       Check_Texts  : Templates.Tag;
+      Locations    : Templates.Tag;    -- of the parameters
+      Has_Body     : Boolean := False; -- True if a parameter is in the body
+      Has_URL      : Boolean := False; -- True if a parameter is in the URL
 
       Root_S_Trans : Templates.Translate_Set; -- service root package
       Stub_S_Trans : Templates.Translate_Set; -- stub spec

@@ -41,10 +41,14 @@ package Ada2WSDL.Definitions is
 
    procedure Start_Routine
      (NS, Name, Comment : String;
-      Documentation     : String := "");
+      Documentation     : String := "";
+      Route             : String := "";
+      Location          : String := "");
    --  Must be called when a new routine named Name has been parsed in the
    --  Ada spec file. Comment is displayed before the procedure name.
-   --  Documentation is the comment found in the spec, UTF-8 encoded.
+   --  Documentation is the comment found in the spec, UTF-8 encoded. Route is
+   --  the text of the REST annotation, as found in the spec. Location is the
+   --  one of the routine, to be used in the error messages.
 
    procedure New_Formal (NS, Var_Name, Var_Type : String);
    --  Must be called for each formal parameter parsed. This new formal
@@ -137,6 +141,8 @@ package Ada2WSDL.Definitions is
          when Routine =>
             Return_Type   : Parameter_Access;
             Documentation : Unbounded_String;
+            Route         : Unbounded_String;
+            Location      : Unbounded_String;
 
          when Table =>
             Length : Natural;

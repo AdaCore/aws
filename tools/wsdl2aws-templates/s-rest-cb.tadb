@@ -29,14 +29,48 @@ package body @_UNIT_NAME_@.CB is
 @@TABLE@@
    use Standard.@_USER_UNITS_@;
 @@END_TABLE@@
+   use @_UNIT_NAME_@.Types;
 
    Routes : Handler;
    --  The routes used by REST_CB
 
 @@TABLE@@
+@@IF@@ @_IS_NAMED_CALL_@
+@@IF@@ @_HAS_OUTPUT_@
+   function @_PROC_@_Call
+@@ELSE@@
+   procedure @_PROC_@_Call
+@@END_IF@@
+@@INLINE(     \()(;\n      )(\))@@
+@@TABLE'ALIGN_ON(":")'TERSE@@
+      @_PARAMETER_NAME_@ : @_PARAMETER_TYPE_@
+@@END_TABLE@@
+@@END_INLINE@@
+@@IF@@ @_HAS_OUTPUT_@
+      return @_PROC_RETURN_TYPE_@
+   is
+   begin
+      return @_PROC_SPEC_@.@_PROC_@
+@@ELSE@@
+   is
+   begin
+      @_PROC_SPEC_@.@_PROC_@
+@@END_IF@@
+@@INLINE(        \()(,\n         )(\);)@@
+@@TABLE'ALIGN_ON("=>")'TERSE@@
+         @_PARAMETER_NAME_@ => @_PARAMETER_NAME_@
+@@END_TABLE@@
+@@END_INLINE@@
+   end @_PROC_@_Call;
+
+   function @_PROC_@_REST is
+     new @_CB_UNIT_@.Server.@_FORMATTED_PROC_@_REST
+       (@_PROC_@_Call);
+@@ELSE@@
    function @_PROC_@_REST is
      new @_CB_UNIT_@.Server.@_FORMATTED_PROC_@_REST
        (@_PROC_SPEC_@.@_PROC_@);
+@@END_IF@@
 
 @@END_TABLE@@
    --
@@ -50,7 +84,7 @@ package body @_UNIT_NAME_@.CB is
         (Method    => "@_METHOD_@",
          Path      => "@_PATH_@",
          Action    => @_PROC_@_REST'Access,
-@@IF@@ @_HAS_INPUT_@
+@@IF@@ @_HAS_BODY_@
          Body_Type => "application/json");
 @@ELSE@@
          Body_Type => "");

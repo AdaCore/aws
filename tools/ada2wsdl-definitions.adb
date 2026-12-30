@@ -421,7 +421,9 @@ package body Ada2WSDL.Definitions is
 
    procedure Start_Routine
      (NS, Name, Comment : String;
-      Documentation     : String := "")
+      Documentation     : String := "";
+      Route             : String := "";
+      Location          : String := "")
    is
       D : Definition (Routine);
    begin
@@ -430,6 +432,8 @@ package body Ada2WSDL.Definitions is
       D.NS            := +NS;
       D.Name          := +Name;
       D.Documentation := +Documentation;
+      D.Route         := +Route;
+      D.Location      := +Location;
 
       API.Append (D);
 

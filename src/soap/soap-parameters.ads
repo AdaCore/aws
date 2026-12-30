@@ -185,6 +185,12 @@ package SOAP.Parameters is
    function "&" (P : List; O : Types.Object'Class) return List with
      Post => Argument_Count ("&"'Result) = Argument_Count (P) + 1;
 
+   function "&" (Left, Right : List) return List with
+     Post => Argument_Count ("&"'Result)
+             = Argument_Count (Left) + Argument_Count (Right);
+   --  If a name is in both lists the routines above return the parameter of
+   --  Left.
+
    function "+" (O : Types.Object'Class) return List with
      Post => Argument_Count ("+"'Result) = 1;
 

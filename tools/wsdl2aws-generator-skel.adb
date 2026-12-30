@@ -154,6 +154,8 @@ package body Skel is
       if O.REST then
          Add_TagV (O.Skel_B_Trans, "CHECK_CONDITION", O.Check_Conds);
          Add_TagV (O.Skel_B_Trans, "CHECK_MESSAGE", O.Check_Texts);
+         Add_TagV (O.Skel_B_Trans, "HAS_BODY", O.Has_Body);
+         Add_TagV (O.Skel_B_Trans, "IP_LOCATION", O.Locations);
          Add_TagV (O.Skel_S_Trans, "METHOD", To_String (O.Method));
          Add_TagV (O.Skel_S_Trans, "PATH", To_String (O.Path));
       end if;

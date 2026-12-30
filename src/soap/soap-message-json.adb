@@ -698,6 +698,68 @@ package body SOAP.Message.JSON is
       return Result;
    end Load_Fields;
 
+   --------------------
+   -- Load_Parameter --
+   --------------------
+
+   function Load_Parameter
+     (Values         : AWS.Parameters.List;
+      Name           : String;
+      Procedure_Name : String;
+      Schema         : WSDL.Schema.Definition)
+      return Types.Object'Class
+   is
+      Scope : constant String := Get_Scope (Schema, Procedure_Name);
+      Path  : constant String := Full_Name (Scope, Name);
+   begin
+      if Values.Count (Name) = 0 then
+         Error (Path, "parameter missing");
+
+      elsif Values.Count (Name) > 1 then
+         Error (Path, "more than one value");
+
+      elsif not Schema.Contains (Path & "@is_a") then
+         Error (Path, "not found in the schema");
+      end if;
+
+      declare
+         Value  : constant String := Values.Get (Name);
+         T_Name : constant String := Schema (Path & "@is_a");
+         Root   : constant String := Root_Type (Schema, T_Name);
+         Text   : Unbounded_String;
+      begin
+         if Root = "boolean" then
+            if Value not in "true" | "false" then
+               Error (Path, "boolean expected for type " & T_Name);
+            end if;
+
+            Append (Text, Value);
+
+         elsif Root in "float" | "double" | "decimal" | "integer"
+                 | "long" | "int" | "short" | "byte"
+                 | "unsignedLong" | "unsignedInt" | "unsignedShort"
+                 | "unsignedByte"
+         then
+            --  Same representation as in JSON, the other values and the spaces
+            --  accepted around a JSON number are rejected here.
+
+            if Value = ""
+              or else (for some C of Value =>
+                         C not in '0' .. '9' | '+' | '-' | '.' | 'e' | 'E')
+            then
+               Error (Path, "number expected for type " & T_Name);
+            end if;
+
+            Append (Text, Value);
+
+         else
+            Append_String (Value, Text);
+         end if;
+
+         return Load (To_String (Text), Name, Scope, Schema);
+      end;
+   end Load_Parameter;
+
    ---------------------
    -- Load_Parameters --
    ---------------------

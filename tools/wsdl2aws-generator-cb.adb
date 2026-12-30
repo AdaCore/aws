@@ -50,7 +50,31 @@ package body CB is
                   Characters.Handling.To_Lower (Format_Name (O, Name, True))
                   & "-cb";
       U_Name  : constant String := To_Unit_Name (Format_Name (O, Name, True));
+
+      procedure Copy (Name : String);
+      --  Copy a tag of the skeleton, if it exists
+
+      ----------
+      -- Copy --
+      ----------
+
+      procedure Copy (Name : String) is
+      begin
+         if Templates.Exists (O.Skel_S_Trans, Name) then
+            O.CB_B_Trans := @ & Templates.Get (O.Skel_S_Trans, Name);
+         end if;
+      end Copy;
+
    begin
+      if O.REST then
+         --  The profiles are the ones of the skeleton
+
+         Copy ("HAS_OUTPUT");
+         Copy ("PARAMETER_NAME");
+         Copy ("PARAMETER_TYPE");
+         Copy ("PROC_RETURN_TYPE");
+      end if;
+
       O.CB_S_Trans := O.CB_S_Trans
         & Templates.Assoc ("UNIT_NAME", U_Name);
       O.CB_B_Trans := O.CB_B_Trans
@@ -84,9 +108,7 @@ package body CB is
       Fault         : WSDL.Parameters.P_Set)
    is
       pragma Unreferenced (Wrapper_Name, Namespace, Documentation);
-      pragma Unreferenced (Output, Fault);
-
-      use type WSDL.Parameters.P_Set;
+      pragma Unreferenced (Input, Output, Fault);
 
       L_Proc : constant String := Format_Name (O, Proc);
    begin
@@ -101,7 +123,13 @@ package body CB is
       if O.REST then
          Add_TagV (O.CB_B_Trans, "METHOD", To_String (O.Method));
          Add_TagV (O.CB_B_Trans, "PATH", To_String (O.Path));
-         Add_TagV (O.CB_B_Trans, "HAS_INPUT", Input /= null);
+         Add_TagV (O.CB_B_Trans, "HAS_BODY", O.Has_Body);
+
+         --  The order of the parameters in the Ada spec is not known if some
+         --  are in the body and some are not.
+
+         Add_TagV
+           (O.CB_B_Trans, "IS_NAMED_CALL", O.Has_Body and then O.Has_URL);
       end if;
    end New_Procedure;
 

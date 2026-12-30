@@ -83,11 +83,9 @@ check("title", ["info", "title"], "1 service")
 check("server variable", ["servers"], [{"url": "http://{host}/"}])
 check("path", ["paths"], {"get": DOC["paths"]["/get"]})
 check("path item", ["paths", "/get"], 1)
-check("shared parameters", ["paths", "/get", "parameters"], [])
 
 check("no operationId", OP + ["operationId"])
 check("operationId", OP + ["operationId"], "get-order")
-check("parameters", OP + ["parameters"], [{"name": "Id", "in": "query"}])
 check("body reference", OP + ["requestBody"], {"$ref": "#/a"})
 check("optional body", OP + ["requestBody", "required"])
 check("body type", OP + ["requestBody", "content"], {"text/xml": {}})
@@ -111,6 +109,39 @@ check("unnamed object", ID, {"type": "object"})
 check("unnamed enum", ID, {"type": "string", "enum": ["A"]})
 check("external", ID, {"$ref": "types.json#/Id"})
 check("unknown", ID, {"$ref": "#/components/schemas/Id"})
+
+INT = {"type": "integer", "format": "int32"}
+Q = {"name": "Q", "in": "query", "required": True, "schema": INT}
+
+
+def check_param(title, path="/get", shared=None, **args):
+    """Check with parameter Q changed by args"""
+    doc = copy.deepcopy(DOC)
+    param = {**Q, **{k.strip("_"): v for k, v in args.items()}}
+    item = doc["paths"].pop("/get")
+    item["post"]["parameters"] = [
+        {k: v for k, v in param.items() if v is not None}]
+    if shared:
+        item["parameters"] = shared
+    doc["paths"][path] = item
+    run("parameter: " + title, json.dumps(doc))
+
+
+check_param("valid")
+check_param("path", path="/get/{Q}", in_="path")
+check_param("shared", path="/get/{A}",
+            shared=[{**Q, "name": "A", "in": "path"}, {**Q, "schema": {}}])
+check_param("header", in_="header")
+check_param("no name", name=None)
+check_param("no schema", schema=None)
+check_param("optional", required=None)
+check_param("style", style="deepObject")
+check_param("same name", name="id")
+check_param("wrong name", name="a-b")
+check_param("record", schema={"$ref": "#/components/schemas/Order"})
+check_param("not in path", in_="path")
+check_param("not described", path="/get/{A}")
+check_param("shared not described", path="/get/{A}", shared=[Q])
 
 check("additional", ORDER + ["additionalProperties"], {"type": "string"})
 check("name", ORDER, {"type": "object", "required": ["first-name"],

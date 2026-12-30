@@ -56,13 +56,31 @@ package body @_UNIT_NAME_@.Server is
    begin
 @@IF@@ @_HAS_INPUT_@
       declare
+         REST_Name : constant String := "@_SOAP_PROC_@";
+
          Params : constant SOAP.Parameters.List :=
-                    SOAP.Message.Parameters
-                      (SOAP.Message.JSON.Load_Payload
-                         (AWS.Translator.To_String
-                            (AWS.Status.Binary_Data (Request)),
-                          "@_SOAP_PROC_@",
-                          Schema));
+                    SOAP.Parameters.Empty_List
+@@TABLE'TERSE@@
+@@IF@@ @_IP_LOCATION_@ = IN_PATH
+                    & SOAP.Message.JSON.Load_Parameter
+                        (Path, "@_IP_NAME_@", REST_Name, Schema)
+@@ELSIF@@ @_IP_LOCATION_@ = IN_QUERY
+                    & SOAP.Message.JSON.Load_Parameter
+                        (AWS.Status.Parameters (Request),
+                         "@_IP_NAME_@", REST_Name, Schema)
+@@END_IF@@
+@@END_TABLE@@
+@@IF@@ @_HAS_BODY_@
+@@-- The first one is used if a name is found twice, so the parameters in the
+@@-- URL cannot be changed by the body.
+                    & SOAP.Message.Parameters
+                        (SOAP.Message.JSON.Load_Payload
+                           (AWS.Translator.To_String
+                              (AWS.Status.Binary_Data (Request)),
+                            REST_Name,
+                            Schema))
+@@END_IF@@
+                    ;
 @@TABLE'TERSE@@
 @@IF@@ @_IP_KIND_@ = K_ARRAY and @_IP_MIN_@ /= 0
          @_IP_NAME_@_@_IP_TYPE_NAME_@_Array : constant SOAP.Types.SOAP_Array :=

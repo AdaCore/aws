@@ -21,14 +21,10 @@
   Error: #/paths/get: a path must start with a slash
 * path item
   Error: #/paths/~1get: object expected
-* shared parameters
-  Error: #/paths/~1get/parameters: not supported
 * no operationId
   Error: #/paths/~1get/post: operationId must be an Ada identifier
 * operationId
   Error: #/paths/~1get/post: operationId must be an Ada identifier
-* parameters
-  Error: #/paths/~1get/post/parameters: parameters not supported
 * body reference
   Error: #/paths/~1get/post/requestBody: reference to a request body not supported
 * optional body
@@ -73,6 +69,31 @@
   Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: only the references #/components/schemas/ are supported
 * unknown
   Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: schema Id not found
+* parameter: valid
+* parameter: path
+* parameter: shared
+* parameter: header
+  Error: #/paths/~1get/post/parameters/0: only the parameters in path or query are supported
+* parameter: no name
+  Error: #/paths/~1get/post/parameters/0: name expected
+* parameter: no schema
+  Error: #/paths/~1get/post/parameters/0: schema expected
+* parameter: optional
+  Error: #/paths/~1get/post/parameters/0: optional parameter not supported
+* parameter: style
+  Error: #/paths/~1get/post/parameters/0: style deepObject not supported
+* parameter: same name
+  Error: #/paths/~1get/post: more than one parameter named Id
+* parameter: wrong name
+  Error: #/paths/~1get/post/parameters/0/schema: a-b is not a valid Ada identifier
+* parameter: record
+  Error: #/paths/~1get/post/parameters/0: an object or an array is only supported in the body
+* parameter: not in path
+  Error: #/paths/~1get/post/parameters/0: parameter Q not found in the path
+* parameter: not described
+  Error: #/paths/~1get~1{A}/post: a parameter of the path is not described
+* parameter: shared not described
+  Error: #/paths/~1get~1{A}/post: a parameter of the path is not described
 * additional
   Error: #/components/schemas/Order: keyword additionalProperties not supported
 * name

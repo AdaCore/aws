@@ -98,10 +98,48 @@ package body Ada2OpenAPI.Writer is
    procedure Mark_Used (First : Parameter_Access);
    --  Add into Used all the types referenced by the given parameters
 
-   procedure Write_Operation (R : Definition; Path : String)
-     with Pre => R.Def_Mode = Routine;
-   --  Write the path item for the routine, see OAS 4.8.9 (Path Item Object)
-   --  and OAS 4.8.10 (Operation Object).
+   type Operation is record
+      Index  : Positive;
+      --  Index in List of the routine
+      Method : Unbounded_String;
+      Path   : Unbounded_String;
+      --  The path as written in the document, that is encoded and with the
+      --  names of the parameters in curly brackets (OAS 3.2).
+      Key    : Unbounded_String;
+      --  As above without the names of the parameters
+   end record;
+
+   package Operation_Vectors is new Containers.Vectors (Positive, Operation);
+
+   function Get_Operation (Index : Positive) return Operation
+     with Pre => List.all (Index).Def_Mode = Routine;
+   --  Returns the route of a routine, either the one of its annotation or the
+   --  default one. Raises Spec_Error if the annotation is not valid.
+
+   procedure Check_Route
+     (Operations : Operation_Vectors.Vector; O : Operation);
+   --  Raises Spec_Error if the route of O conflicts with one of Operations
+
+   function Name_In_Path (O : Operation; P : Parameter) return String;
+   --  Returns the name of the parameter as found in the path of the operation,
+   --  the empty string if it is not in the path. The names are compared as in
+   --  Ada, so ignoring the casing.
+
+   function Is_In_Path (O : Operation; P : Parameter) return Boolean is
+     (Name_In_Path (O, P) /= "");
+
+   function Has_Body (O : Operation) return Boolean is
+     (To_String (O.Method) in "POST" | "PUT" | "PATCH");
+   --  Returns True if the parameters not in the path are in the body, they are
+   --  in the query otherwise. A body has no defined semantics for GET and
+   --  DELETE (RFC 9110, 9.3.1 and 9.3.5).
+
+   procedure Write_Operation (O : Operation);
+   --  Write the operation, see OAS 4.8.10 (Operation Object)
+
+   procedure Write_Parameters (O : Operation);
+   --  Write the parameters which are not in the body, see OAS 4.8.12
+   --  (Parameter Object).
 
    procedure Write_Problem;
    --  Write the schema for the errors, see RFC 9457, 3.1
@@ -125,6 +163,41 @@ package body Ada2OpenAPI.Writer is
    --  or a reference, with the optional constraints. The formats int32, int64,
    --  float and double are defined by OAS 4.4 (Data Types) and the others by
    --  JSON Schema.
+
+   -----------------
+   -- Check_Route --
+   -----------------
+
+   procedure Check_Route
+     (Operations : Operation_Vectors.Vector; O : Operation)
+   is
+      procedure Error (Other : Operation; Message : String) with No_Return;
+
+      -----------
+      -- Error --
+      -----------
+
+      procedure Error (Other : Operation; Message : String) is
+      begin
+         raise Ada2WSDL.Spec_Error
+           with -List.all (O.Index).Location & "route " & (-O.Method) & ' '
+             & (-O.Path) & Message & (-List.all (Other.Index).Name) & '.';
+      end Error;
+
+   begin
+      for Other of Operations loop
+         if Other.Key = O.Key then
+            if Other.Method = O.Method then
+               Error (Other, " already used by ");
+
+            elsif Other.Path /= O.Path then
+               --  Such paths are identical and so invalid, OAS 4.8.8
+
+               Error (Other, " has not the same parameter names as ");
+            end if;
+         end if;
+      end loop;
+   end Check_Route;
 
    --------------------
    -- Component_Name --
@@ -359,6 +432,145 @@ package body Ada2OpenAPI.Writer is
       raise Ada2WSDL.Spec_Error with "no definition found for type " & Name;
    end Find;
 
+   -------------------
+   -- Get_Operation --
+   -------------------
+
+   function Get_Operation (Index : Positive) return Operation is
+
+      R     : Definition renames List.all (Index);
+      Route : constant String := -R.Route;
+
+      procedure Error (Message : String) with No_Return;
+
+      function Has_Parameter (Name : String) return Boolean;
+      --  Returns True if the routine has the given parameter
+
+      Result : Operation :=
+                 (Index  => Index,
+                  Method => To_Unbounded_String ("POST"),
+                  others => <>);
+
+      procedure Add_Segment (Segment : String);
+      --  Add a segment of the path
+
+      -----------------
+      -- Add_Segment --
+      -----------------
+
+      procedure Add_Segment (Segment : String) is
+      begin
+         Append (Result.Path, '/');
+         Append (Result.Key, '/');
+
+         if Strings.Fixed.Index
+              (Segment, Strings.Maps.To_Set ("{}")) = 0
+         then
+            Append (Result.Path, AWS.URL.Encode (Segment));
+            Append (Result.Key, AWS.URL.Encode (Segment));
+
+         elsif Segment'Length < 3
+           or else Segment (Segment'First) /= '{'
+           or else Segment (Segment'Last) /= '}'
+         then
+            Error ("a parameter must be a full segment of the path");
+
+         else
+            declare
+               Name : constant String :=
+                        Segment (Segment'First + 1 .. Segment'Last - 1);
+            begin
+               if not Has_Parameter (Name) then
+                  Error ("there is no parameter " & Name);
+
+               elsif Name_In_Path (Result, Parameter'
+                       (Name => To_Unbounded_String (Name), others => <>))
+                       /= ""
+               then
+                  Error ("parameter " & Name & " is more than once");
+               end if;
+
+               Append (Result.Path, Segment);
+               Append (Result.Key, "{}");
+            end;
+         end if;
+      end Add_Segment;
+
+      -----------
+      -- Error --
+      -----------
+
+      procedure Error (Message : String) is
+      begin
+         raise Ada2WSDL.Spec_Error
+           with -R.Location & "wrong route """ & Route & """, " & Message
+             & '.';
+      end Error;
+
+      -------------------
+      -- Has_Parameter --
+      -------------------
+
+      function Has_Parameter (Name : String) return Boolean is
+         use Characters.Handling;
+
+         P : Parameter_Access := R.Parameters;
+      begin
+         while P /= null loop
+            if To_Lower (-P.Name) = To_Lower (Name) then
+               return True;
+            end if;
+
+            P := P.Next;
+         end loop;
+
+         return False;
+      end Has_Parameter;
+
+      Space : constant Natural := Strings.Fixed.Index (Route, " ");
+      First : Positive;
+      Last  : Natural;
+
+   begin
+      if Route = "" then
+         Add_Segment (-Ada2WSDL.Options.WS_Name);
+         Add_Segment (-R.Name);
+         return Result;
+      end if;
+
+      if Space = 0
+        or else Route (Route'First .. Space - 1)
+                  not in "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
+      then
+         Error ("GET, POST, PUT, PATCH or DELETE and a path are expected");
+
+      elsif Space = Route'Last or else Route (Space + 1) /= '/' then
+         Error ("the path must start with a slash");
+
+      elsif Strings.Fixed.Index
+              (Route, Strings.Maps.To_Set (" ?#%\"""), Space + 1) /= 0
+      then
+         --  In particular the path is not encoded
+
+         Error ("character not allowed in the path");
+      end if;
+
+      Result.Method := To_Unbounded_String (Route (Route'First .. Space - 1));
+
+      First := Space + 2;
+
+      loop
+         Last := Strings.Fixed.Index (Route, "/", First);
+         exit when Last = 0;
+         Add_Segment (Route (First .. Last - 1));
+         First := Last + 1;
+      end loop;
+
+      Add_Segment (Route (First .. Route'Last));
+
+      return Result;
+   end Get_Operation;
+
    ---------------
    -- Mark_Used --
    ---------------
@@ -384,21 +596,46 @@ package body Ada2OpenAPI.Writer is
       end loop;
    end Mark_Used;
 
+   ------------------
+   -- Name_In_Path --
+   ------------------
+
+   function Name_In_Path (O : Operation; P : Parameter) return String is
+      use Characters.Handling;
+
+      Path  : constant String := -O.Path;
+      First : constant Natural :=
+                Strings.Fixed.Index
+                  (To_Lower (Path), '{' & To_Lower (-P.Name) & '}');
+   begin
+      return (if First = 0
+              then ""
+              else Path (First + 1 .. First + Length (P.Name)));
+   end Name_In_Path;
+
    -----------
    -- Write --
    -----------
 
    procedure Write (Filename, Server, API_Version : String) is
 
-      Service : constant String := -Ada2WSDL.Options.WS_Name;
+      Service    : constant String := -Ada2WSDL.Options.WS_Name;
 
-      File    : Text_IO.File_Type;
+      Operations : Operation_Vectors.Vector;
+      File       : Text_IO.File_Type;
 
    begin
-      for D of List.all loop
-         if D.Def_Mode = Routine then
-            Mark_Used (D.Parameters);
-            Mark_Used (D.Return_Type);
+      for K in List.First_Index .. List.Last_Index loop
+         if List.all (K).Def_Mode = Routine then
+            Mark_Used (List.all (K).Parameters);
+            Mark_Used (List.all (K).Return_Type);
+
+            declare
+               O : constant Operation := Get_Operation (K);
+            begin
+               Check_Route (Operations, O);
+               Operations.Append (O);
+            end;
          end if;
       end loop;
 
@@ -424,12 +661,22 @@ package body Ada2OpenAPI.Writer is
 
       Document.Open_Object ("paths");
 
-      for D of List.all loop
-         if D.Def_Mode = Routine then
-            Write_Operation
-              (D,
-               Path => '/' & AWS.URL.Encode (Service)
-                       & '/' & AWS.URL.Encode (-D.Name));
+      --  The operations having the same path are in the same object, see OAS
+      --  4.8.9 (Path Item Object).
+
+      for K in Operations.First_Index .. Operations.Last_Index loop
+         if not (for some J in Operations.First_Index .. K - 1 =>
+                   Operations (J).Path = Operations (K).Path)
+         then
+            Document.Open_Object (-Operations (K).Path);
+
+            for O of Operations loop
+               if O.Path = Operations (K).Path then
+                  Write_Operation (O);
+               end if;
+            end loop;
+
+            Document.Close_Object;
          end if;
       end loop;
 
@@ -461,13 +708,19 @@ package body Ada2OpenAPI.Writer is
    -- Write_Operation --
    ---------------------
 
-   procedure Write_Operation (R : Definition; Path : String) is
+   procedure Write_Operation (O : Operation) is
 
       procedure Open_Content (MIME : String);
       --  Open the objects up to the schema of a content of the given type
 
       procedure Close_Content;
       --  Close the objects opened above
+
+      R     : Definition renames List.all (O.Index);
+
+      First : Parameter_Access;
+      Last  : Parameter_Access;
+      --  The parameters in the body
 
       -------------------
       -- Close_Content --
@@ -492,19 +745,45 @@ package body Ada2OpenAPI.Writer is
       end Open_Content;
 
    begin
-      Document.Open_Object (Path);
-      Document.Open_Object ("post");
+      Document.Open_Object (Characters.Handling.To_Lower (-O.Method));
       Document.Add ("operationId", -R.Name);
 
       Write_Summary (-R.Documentation);
 
-      if R.Parameters /= null then
+      Write_Parameters (O);
+
+      if Has_Body (O) then
+         declare
+            P : Parameter_Access := R.Parameters;
+         begin
+            while P /= null loop
+               if not Is_In_Path (O, P.all) then
+                  declare
+                     Copy : constant Parameter_Access :=
+                              new Parameter'(P.all with delta Next => null);
+                  begin
+                     if Last = null then
+                        First := Copy;
+                     else
+                        Last.Next := Copy;
+                     end if;
+
+                     Last := Copy;
+                  end;
+               end if;
+
+               P := P.Next;
+            end loop;
+         end;
+      end if;
+
+      if First /= null then
          --  The body is not required by default, OAS 4.8.13
 
          Document.Open_Object ("requestBody");
          Document.Add_Token ("required", "true");
          Open_Content (AWS.MIME.Application_JSON);
-         Write_Properties (R.Parameters);
+         Write_Properties (First);
          Close_Content;
          Document.Close_Object;
       end if;
@@ -540,8 +819,62 @@ package body Ada2OpenAPI.Writer is
       Document.Close_Object;
 
       Document.Close_Object;
-      Document.Close_Object;
    end Write_Operation;
+
+   ----------------------
+   -- Write_Parameters --
+   ----------------------
+
+   procedure Write_Parameters (O : Operation) is
+      R       : Definition renames List.all (O.Index);
+      P       : Parameter_Access := R.Parameters;
+      Is_Open : Boolean := False;
+   begin
+      while P /= null loop
+         if Is_In_Path (O, P.all) or else not Has_Body (O) then
+            --  A structure or an array has no obvious representation in a URL
+
+            if not Is_Standard (-P.XSD_Name)
+              and then
+                List.all (Find (-P.XSD_Name)).Def_Mode in Structure | Table
+            then
+               raise Ada2WSDL.Spec_Error
+                 with -R.Location & "parameter " & (-P.Name)
+                   & " cannot be in the URL, this is a record or an array.";
+            end if;
+
+            if not Is_Open then
+               Document.Open_Array ("parameters");
+               Is_Open := True;
+            end if;
+
+            --  The names of the parameters in the path must be the ones of the
+            --  path, OAS 4.8.12.
+
+            Document.Open_Object;
+
+            if Is_In_Path (O, P.all) then
+               Document.Add ("name", Name_In_Path (O, P.all));
+               Document.Add ("in", "path");
+            else
+               Document.Add ("name", -P.Name);
+               Document.Add ("in", "query");
+            end if;
+
+            Document.Add_Token ("required", "true");
+            Document.Open_Object ("schema");
+            Write_Type (P);
+            Document.Close_Object;
+            Document.Close_Object;
+         end if;
+
+         P := P.Next;
+      end loop;
+
+      if Is_Open then
+         Document.Close_Array;
+      end if;
+   end Write_Parameters;
 
    -------------------
    -- Write_Problem --

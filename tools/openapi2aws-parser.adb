@@ -430,6 +430,13 @@ package body OpenAPI2AWS.Parser is
          Top : Boolean := False) return Parameters.P_Set;
       --  Returns the parameters for all properties of the object S
 
+      procedure Append
+        (N        : Node;
+         Input    : in out Parameters.P_Set;
+         Param    : Parameters.Parameter;
+         Location : WSDL2AWS.Generator.Parameter_Location);
+      --  Append an input parameter of the operation N
+
       procedure Check_Range
         (Name : String;
          S    : Node;
@@ -444,17 +451,61 @@ package body OpenAPI2AWS.Parser is
       procedure Get_Service_Name;
       --  Set Service_Name
 
+      procedure Get_Parameters
+        (N      : Node;
+         Item   : Node;
+         Path   : String;
+         Result : in out Parameters.P_Set);
+      --  Append the parameters which are not in the body, see OAS 4.8.12
+      --  (Parameter Object). N is the operation, Item the enclosing path item
+      --  whose parameters are shared by all its operations (OAS 4.8.9). Path
+      --  is the template of the path.
+
       function Get_Path (Path : Node; Name : String) return String;
       --  Returns the full path to be used for the route
 
-      procedure Parse_Operation (Method, Path : String; N : Node);
-      --  Parse an operation, see OAS 4.8.10 (Operation Object)
+      procedure Parse_Operation (Method, Path : String; Item, N : Node);
+      --  Parse an operation, see OAS 4.8.10 (Operation Object). Item is the
+      --  enclosing path item.
 
       procedure Register_Name_Spaces;
       --  Register the name-spaces used by the types
 
       procedure Warning (N : Node; Message : String);
       --  Display the message for the given location, once
+
+      ------------
+      -- Append --
+      ------------
+
+      procedure Append
+        (N        : Node;
+         Input    : in out Parameters.P_Set;
+         Param    : Parameters.Parameter;
+         Location : WSDL2AWS.Generator.Parameter_Location)
+      is
+         use Characters.Handling;
+         use type Parameters.P_Set;
+
+         P    : Parameters.P_Set := Input;
+         Copy : Parameters.Parameter := Param;
+      begin
+         while P /= null loop
+            if To_Lower (To_String (P.Name))
+              = To_Lower (To_String (Param.Name))
+            then
+               Error
+                 (N, "more than one parameter named "
+                  & To_String (Param.Name));
+            end if;
+
+            P := P.Next;
+         end loop;
+
+         Copy.Next := null;
+         Parameters.Append (Input, Copy);
+         O.Add_Location (Location);
+      end Append;
 
       -----------------
       -- Check_Range --
@@ -532,6 +583,111 @@ package body OpenAPI2AWS.Parser is
          return Result;
       end Get_Content;
 
+      --------------------
+      -- Get_Parameters --
+      --------------------
+
+      procedure Get_Parameters
+        (N      : Node;
+         Item   : Node;
+         Path   : String;
+         Result : in out Parameters.P_Set)
+      is
+         Shared : constant Node_Access := Get (Item, "parameters", K_Array);
+         Own    : constant Node_Access := Get (N, "parameters", K_Array);
+         Count  : Natural := 0;
+         --  Number of parameters in the path
+
+         procedure Add (P : Node);
+         --  Add a parameter
+
+         function Is_Same (Left, Right : Node) return Boolean is
+           (String'(Get (Left, "name")) = Get (Right, "name")
+            and then String'(Get (Left, "in")) = Get (Right, "in"));
+         --  A parameter is identified by its name and its location
+
+         ---------
+         -- Add --
+         ---------
+
+         procedure Add (P : Node) is
+            use type Types.Kind;
+
+            Name     : constant String := Get (P, "name");
+            Where    : constant String := Get (P, "in");
+            Style    : constant String := Get (P, "style");
+            Required : constant Node_Access := Get (P, "required", K_Boolean);
+            Schema   : constant Node_Access := Get (P, "schema", K_Object);
+         begin
+            if Node_Access'(Get (P, "$ref")) /= null then
+               Error (P, "reference to a parameter not supported");
+
+            elsif Name = "" then
+               Error (P, "name expected");
+
+            elsif Where not in "path" | "query" then
+               Error (P, "only the parameters in path or query are supported");
+
+            elsif Schema = null then
+               Error (P, "schema expected");
+
+            elsif Style /= ""
+              and then Style /= (if Where = "path" then "simple" else "form")
+            then
+               Error (P, "style " & Style & " not supported");
+
+            elsif Required = null or else not Required.Is_True then
+               Error (P, "optional parameter not supported");
+            end if;
+
+            if Where = "path" then
+               if Strings.Fixed.Index (Path, '{' & Name & '}') = 0 then
+                  Error (P, "parameter " & Name & " not found in the path");
+               end if;
+
+               Count := Count + 1;
+            end if;
+
+            declare
+               Param : constant Parameters.Parameter :=
+                         To_Parameter (Name, Schema.all, Top => True);
+            begin
+               if Param.Mode in Types.K_Record | Types.K_Array then
+                  Error
+                    (P, "an object or an array is only supported in the body");
+               end if;
+
+               Append
+                 (P, Result, Param,
+                  (if Where = "path"
+                   then WSDL2AWS.Generator.In_Path
+                   else WSDL2AWS.Generator.In_Query));
+            end;
+         end Add;
+
+      begin
+         if Shared /= null then
+            for F of Shared.Fields loop
+               if Own = null
+                 or else not (for some G of Own.Fields =>
+                                Is_Same (F.Value.all, G.Value.all))
+               then
+                  Add (F.Value.all);
+               end if;
+            end loop;
+         end if;
+
+         if Own /= null then
+            for F of Own.Fields loop
+               Add (F.Value.all);
+            end loop;
+         end if;
+
+         if Count /= Strings.Fixed.Count (Path, "{") then
+            Error (N, "a parameter of the path is not described");
+         end if;
+      end Get_Parameters;
+
       --------------
       -- Get_Path --
       --------------
@@ -547,6 +703,8 @@ package body OpenAPI2AWS.Parser is
 
          elsif Strings.Fixed.Count (Name, "/")
            /= Strings.Fixed.Count (Result, "/")
+           or else Strings.Fixed.Count (Name, "{")
+             /= Strings.Fixed.Count (Result, "{")
            or else Strings.Fixed.Index (Result, """") /= 0
          then
             Error (Path, "character not supported in a path");
@@ -920,7 +1078,7 @@ package body OpenAPI2AWS.Parser is
       -- Parse_Operation --
       ---------------------
 
-      procedure Parse_Operation (Method, Path : String; N : Node) is
+      procedure Parse_Operation (Method, Path : String; Item, N : Node) is
 
          function Get_Documentation return String;
          --  Returns the description or, if not found, the summary
@@ -987,11 +1145,13 @@ package body OpenAPI2AWS.Parser is
             end return;
          end Get_Response;
 
+         use type Parameters.P_Set;
+
          Name     : constant String := Get (N, "operationId");
          Request  : constant Node_Access := Get (N, "requestBody", K_Object);
-         Args     : constant Node_Access := Get (N, "parameters", K_Array);
          Required : Node_Access;
          Schema   : Node_Access;
+         P        : Parameters.P_Set;
          Input    : Parameters.P_Set;
          Output   : Parameters.P_Set;
 
@@ -1000,11 +1160,9 @@ package body OpenAPI2AWS.Parser is
             Error (N, "operationId must be an Ada identifier");
          end if;
 
-         if Args /= null and then not Args.Fields.Is_Empty then
-            Error (Args.all, "parameters not supported");
-         end if;
-
          O.Set_Route (Method, Path);
+
+         Get_Parameters (N, Item, Path, Input);
 
          if Request /= null then
             if Node_Access'(Get (Request.all, "$ref")) /= null then
@@ -1033,7 +1191,12 @@ package body OpenAPI2AWS.Parser is
                Error (Schema.all, "an object is expected for the body");
             end if;
 
-            Input := To_Parameters (Schema.all, Top => True);
+            P := To_Parameters (Schema.all, Top => True);
+
+            while P /= null loop
+               Append (N, Input, P.all, WSDL2AWS.Generator.In_Body);
+               P := P.Next;
+            end loop;
          end if;
 
          Schema := Get_Response;
@@ -1261,9 +1424,10 @@ package body OpenAPI2AWS.Parser is
                     (Method => Characters.Handling.To_Upper
                                  (To_String (F.Name)),
                      Path   => Get_Path (P.Value.all, To_String (P.Name)),
+                     Item   => P.Value.all,
                      N      => F.Value.all);
 
-               elsif F.Name = "$ref" or else F.Name = "parameters" then
+               elsif F.Name = "$ref" then
                   Error (F.Value.all, "not supported");
                end if;
             end loop;

@@ -1431,6 +1431,15 @@ package body Ada2WSDL.Parser is
             function Documentation return String;
             --  Returns the comment of the routine, UTF-8 encoded
 
+            function Route return String;
+            --  Returns the string of the aspect:
+            --
+            --     Annotate => (AWS, REST, "...")
+            --
+            --  The empty string is returned if there is no such aspect, and
+            --  its text if it has not this form as this is not an error for
+            --  the tools which are not using the route.
+
             ---------------------
             -- Analyze_Profile --
             ---------------------
@@ -1495,6 +1504,56 @@ package body Ada2WSDL.Parser is
                   return "";
             end Documentation;
 
+            -----------
+            -- Route --
+            -----------
+
+            function Route return String is
+
+               function Is_Name (E : Expr'Class; Name : String) return Boolean
+               is (E.Kind = Ada_Identifier
+                   and then Img (E, Lower_Case => True) = Name);
+
+               Aspects : constant Aspect_Spec :=
+                           Node.P_Parent_Basic_Decl.F_Aspects;
+            begin
+               if Aspects.Is_Null then
+                  return "";
+               end if;
+
+               for A of Aspects.F_Aspect_Assocs loop
+                  if Img (A.F_Id, Lower_Case => True) = "annotate"
+                    and then not A.F_Expr.Is_Null
+                    and then A.F_Expr.Kind = Ada_Aggregate
+                  then
+                     declare
+                        Args : constant Assoc_List :=
+                                 A.F_Expr.As_Aggregate.F_Assocs;
+
+                        function Arg (K : Positive) return Expr is
+                          (Args.List_Child (K).As_Aggregate_Assoc.F_R_Expr);
+
+                     begin
+                        if Args.Children_Count >= 2
+                          and then Is_Name (Arg (1), "aws")
+                          and then Is_Name (Arg (2), "rest")
+                        then
+                           return
+                             (if Args.Children_Count = 3
+                                and then Arg (3).Kind = Ada_String_Literal
+                                and then Arg (3).Text'Length > 2
+                              then Langkit_Support.Text.To_UTF8
+                                     (Arg (3).As_String_Literal
+                                        .P_Denoted_Value)
+                              else Img (A.F_Expr));
+                        end if;
+                     end;
+                  end if;
+               end loop;
+
+               return "";
+            end Route;
+
             Self         : constant Subp_Spec := As_Subp_Spec (Node);
             Routine_Kind : constant Ada_Node_Kind_Type :=
                              Self.F_Subp_Kind.Kind;
@@ -1507,7 +1566,9 @@ package body Ada2WSDL.Parser is
                   (if Routine_Kind = Ada_Subp_Kind_Function
                    then "function "
                    else "procedure"),
-                  Documentation);
+                  Documentation,
+                  Route    => Route,
+                  Location => Location (Node));
             exception
                when E : Spec_Error =>
                   Raise_Spec_Error (Node, Exception_Message (E));

@@ -87,9 +87,10 @@ errors::
 
 The rules are:
 
-* The path of an operation is `/<service>/<routine>`, the method is always
-  `POST`. The name of the service is the name of the package, with a dash
-  instead of the dots, unless option *-s* is used.
+* The path of an operation is `/<service>/<routine>` and the method is `POST`,
+  see :ref:`REST_annotation` to use other ones. The name of the service is the
+  name of the package, with a dash instead of the dots, unless option *-s* is
+  used.
 
 * The body of the request is a `JSON` object with one property per parameter,
   all of them are required. There is no body if the routine has no parameter.
@@ -105,6 +106,45 @@ The rules are:
 * The document has only the types used by the routines. When two of them have
   the same name, in different packages, the name is prefixed by the package
   name. This is also the case for a type named `Problem`.
+
+.. _REST_annotation:
+
+Choosing the method and the path
+--------------------------------
+
+.. highlight:: ada
+
+The default route is enough to call a service. When the `URL` matters, to have
+answers which can be cached or to follow an existing `API` for example, the
+method and the path are given by an annotation::
+
+ function Get (Id : Order_Id) return Order
+   with Annotate => (AWS, REST, "GET /orders/{id}");
+
+ function List (Status : State; Max : Positive) return Id_Set.Vector
+   with Annotate => (AWS, REST, "GET /orders");
+
+ procedure Update (Id : Order_Id; Item : Order)
+   with Annotate => (AWS, REST, "PUT /orders/{id}");
+
+`Annotate` is an aspect of `GNAT` for external tools, it has no effect on the
+compiled code. It is ignored by `ada2wsdl`, so the same spec can be used for a
+`SOAP` service.
+
+The method is `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. The parameters are:
+
+* in the path for the ones whose name is in curly brackets, which must be a
+  full segment of the path. The casing is ignored to find the parameter and the
+  document has the name as written in the path.
+
+* in the query for the other ones with `GET` and `DELETE`, as in
+  `/orders?Status=Pending&Max=10`.
+
+* in the body for the other ones with `POST`, `PUT` and `PATCH`.
+
+A record or an array can only be in the body. The routes must all be different,
+and two paths which differ only by the names of the parameters are not
+accepted.
 
 .. _Ada_mapping_to_OpenAPI:
 
@@ -277,7 +317,8 @@ The errors are returned as a `Problem` object, `RFC 9457`:
 
 *400*
   The body is not valid: this is not `JSON`, a parameter is missing, a value
-  has the wrong type or is out of range. Unknown properties are ignored.
+  has the wrong type or is out of range. Unknown properties and unknown
+  parameters in the query are ignored.
 
 *404*, *405*
   There is no such path, or it does not support this method.
@@ -326,11 +367,12 @@ Supported OpenAPI documents
 specification. All the documents created by `ada2openapi` are supported. For
 other documents the restrictions are:
 
-* The parameters must be properties of the object in the body, the parameters
-  in the path, the query, the headers or the cookies are not supported.
+* The parameters must be in the path, in the query or be properties of the
+  object in the body. The parameters in the headers or the cookies are not
+  supported. An object or an array is only supported in the body.
 
-* All the properties must be required. The body is always required, a warning
-  is displayed if this is not the case in the document.
+* All the parameters and properties must be required. The body is always
+  required, a warning is displayed if this is not the case in the document.
 
 * The objects, the arrays and the enumerations must be described in the
   `components/schemas` part of the document, as their name is the name of the

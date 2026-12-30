@@ -44,6 +44,8 @@ pragma Ada_2022;
 --  Name-spaces have no equivalent in JSON, they are not encoded and are not
 --  set on decoded objects.
 
+with AWS.Parameters;
+
 with SOAP.Message.Payload;
 with SOAP.Message.Response;
 with SOAP.Types;
@@ -103,6 +105,21 @@ package SOAP.Message.JSON is
    --  is the enclosing name in the schema: the procedure name for an input
    --  parameter, the procedure name followed by "Response" for an output
    --  parameter and the empty string for a document style binding.
+
+   function Load_Parameter
+     (Values         : AWS.Parameters.List;
+      Name           : String;
+      Procedure_Name : String;
+      Schema         : WSDL.Schema.Definition)
+      return Types.Object'Class;
+   --  Returns the parameter Name of Procedure_Name when it is not in the JSON
+   --  message but in the path or the query of the request, Values has the
+   --  decoded parameters. The value is the text without quotes for the types
+   --  mapped to a JSON string, see the default styles in the OpenAPI
+   --  Specification, 4.8.12.
+   --
+   --  Data_Error is raised if there is not exactly one value or if it is not a
+   --  valid one, the type must be a simple one.
 
    --------------
    -- Encoding --

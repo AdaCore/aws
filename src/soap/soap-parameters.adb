@@ -44,6 +44,16 @@ package body SOAP.Parameters is
       end return;
    end "&";
 
+   overriding
+   function "&" (Left, Right : List) return List is
+   begin
+      return Result : List := Left do
+         for O of Right loop
+            Result.Append (O);
+         end loop;
+      end return;
+   end "&";
+
    ---------
    -- "+" --
    ---------
