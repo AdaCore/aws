@@ -86,7 +86,8 @@ package body Ada2WSDL.Parser is
    function Get_Vector_Type
      (Node : Type_Decl) return Base_Type_Decl;
    --  Returns the Element_Type of an instanciation of a Containers.Vectors
-   --  This is very dependant on the Ada.Containers.Vector implementation.
+   --  This is very dependant on the Ada.Containers.Vector implementation. If
+   --  this is a subtype its root type is returned.
 
    function Name_Space (Node : Ada_Node'Class) return String;
    --  Returns the name space for element Node. Name space is defined as
@@ -487,7 +488,7 @@ package body Ada2WSDL.Parser is
                  Type_Definition (C_Type.As_Ada_Node, C_Name, C_Type, False);
       T_Decl : constant Base_Type_Decl :=
                  (if C_Type.Kind = Ada_Subtype_Decl
-                  then C_Type.As_Subtype_Decl.F_Subtype.P_Designated_Type_Decl
+                  then Get_Root_Type (C_Type.As_Subtype_Decl)
                   else C_Type.As_Base_Type_Decl);
 
    begin
@@ -1251,7 +1252,9 @@ package body Ada2WSDL.Parser is
       --  The actual array's element type
    begin
       --  Get the type for this access type
-      return El_Dcl;
+      return (if El_Dcl.Kind = Ada_Subtype_Decl
+              then Get_Root_Type (El_Dcl.As_Subtype_Decl)
+              else El_Dcl);
    end Get_Vector_Type;
 
    ----------------
@@ -1356,20 +1359,54 @@ package body Ada2WSDL.Parser is
 
          procedure Analyze_Package_Instantiation (Node : Ada_Node'Class) is
 
+            function Item_Type (E : Expr) return Base_Type_Decl;
+            --  Return the type of the items given by E. This is the root type
+            --  if E is a subtype which cannot be referenced in the WSDL: the
+            --  subtype of a record or of an enumeration, or a subtype declared
+            --  in another package.
+
             function T_Decl (E : Expr) return Ada_Node'Class;
             --  Return the type declaration to use for the name-space
 
             function T_Name (E : Expr) return Ada_Node'Class;
             --  Return the type name
 
+            ---------------
+            -- Item_Type --
+            ---------------
+
+            function Item_Type (E : Expr) return Base_Type_Decl is
+               Decl : constant Base_Type_Decl :=
+                        E.As_Name.P_Name_Designated_Type;
+            begin
+               if Decl.Kind = Ada_Subtype_Decl then
+                  declare
+                     Root : constant Base_Type_Decl :=
+                              Get_Root_Type (Decl.As_Subtype_Decl);
+                  begin
+                     if E.Kind = Ada_Dotted_Name
+                       or else Root.As_Type_Decl.F_Type_Def.Kind
+                                 in Ada_Record_Type_Def | Ada_Enum_Type_Def
+                     then
+                        return Root;
+                     end if;
+                  end;
+               end if;
+
+               return Decl;
+            end Item_Type;
+
             ------------
             -- T_Decl --
             ------------
 
             function T_Decl (E : Expr) return Ada_Node'Class is
+               Decl : constant Base_Type_Decl := Item_Type (E);
             begin
-               if E.Kind = Ada_Dotted_Name then
-                  return E.As_Dotted_Name.P_Name_Designated_Type;
+               if E.Kind = Ada_Dotted_Name
+                 or else Decl /= E.As_Name.P_Name_Designated_Type
+               then
+                  return Decl;
                else
                   return E;
                end if;
@@ -1380,9 +1417,12 @@ package body Ada2WSDL.Parser is
             ------------
 
             function T_Name (E : Expr) return Ada_Node'Class is
+               Decl : constant Base_Type_Decl := Item_Type (E);
             begin
-               if E.Kind = Ada_Dotted_Name then
-                  return E.As_Dotted_Name.P_Name_Designated_Type.F_Name;
+               if E.Kind = Ada_Dotted_Name
+                 or else Decl /= E.As_Name.P_Name_Designated_Type
+               then
+                  return Decl.F_Name;
                else
                   return E.As_Identifier;
                end if;
@@ -2303,7 +2343,7 @@ package body Ada2WSDL.Parser is
 
       T_Decl : constant Base_Type_Decl :=
                  (if Node.Kind = Ada_Subtype_Decl
-                  then Node.As_Subtype_Decl.F_Subtype.P_Designated_Type_Decl
+                  then Get_Root_Type (Node.As_Subtype_Decl)
                   else Node.As_Base_Type_Decl);
 
       T_Def : constant Type_Def := T_Decl.As_Type_Decl.F_Type_Def;
