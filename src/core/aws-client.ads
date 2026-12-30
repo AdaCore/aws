@@ -227,6 +227,38 @@ package AWS.Client is
    --  Send to the server URL a DELETE request with Data
    --  Delete will retry one time if it fails.
 
+   function Patch
+     (URL          : String;
+      Data         : String;
+      Content_Type : String          := No_Data;
+      User         : String          := No_Data;
+      Pwd          : String          := No_Data;
+      Proxy        : String          := No_Data;
+      Proxy_User   : String          := No_Data;
+      Proxy_Pwd    : String          := No_Data;
+      Timeouts     : Timeouts_Values := No_Timeout;
+      Headers      : Header_List     := Empty_Header_List;
+      User_Agent   : String          := Default.User_Agent;
+      HTTP_Version : HTTP_Protocol   := HTTP_Default) return Response.Data;
+   --  Send to the server URL a PATCH request with Data (RFC 5789).
+   --  Content_Type identifies the format used to describe the changes.
+   --  Patch is not retried if it fails, as the changes could be applied twice.
+
+   function Patch
+     (URL          : String;
+      Data         : Stream_Element_Array;
+      Content_Type : String          := No_Data;
+      User         : String          := No_Data;
+      Pwd          : String          := No_Data;
+      Proxy        : String          := No_Data;
+      Proxy_User   : String          := No_Data;
+      Proxy_Pwd    : String          := No_Data;
+      Timeouts     : Timeouts_Values := No_Timeout;
+      Headers      : Header_List     := Empty_Header_List;
+      User_Agent   : String          := Default.User_Agent;
+      HTTP_Version : HTTP_Protocol   := HTTP_Default) return Response.Data;
+   --  Idem as above but with binary data
+
    function Post
      (URL          : String;
       Data         : String;
@@ -510,6 +542,25 @@ package AWS.Client is
       URI        : String      := No_Data;
       Headers    : Header_List := Empty_Header_List);
 
+   procedure Patch
+     (Connection   : in out HTTP_Connection;
+      Result       : out Response.Data;
+      Data         : String;
+      Content_Type : String      := No_Data;
+      URI          : String      := No_Data;
+      Headers      : Header_List := Empty_Header_List);
+   --  Same as Patch above but using a Connection. It is retried only if a
+   --  number of attempts has been set with Create or Set_Retry.
+
+   procedure Patch
+     (Connection   : in out HTTP_Connection;
+      Result       : out Response.Data;
+      Data         : Stream_Element_Array;
+      Content_Type : String      := No_Data;
+      URI          : String      := No_Data;
+      Headers      : Header_List := Empty_Header_List);
+   --  Idem as above but with binary data
+
    procedure Post
      (Connection   : in out HTTP_Connection;
       Result       : out Response.Data;
@@ -653,6 +704,8 @@ private
       Socket             : Net.Socket_Access;
       SSL_Session        : Net.SSL.Session_Type;
       Retry              : Natural;
+      Implicit_Retry     : Boolean := False;
+      --  True if Retry has not been set by the user
       Timeouts           : Timeouts_Values;
       Data_Range         : Content_Range;
       User_Agent         : Unbounded_String;

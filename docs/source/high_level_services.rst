@@ -71,8 +71,8 @@ Method dispatcher
 .. index:: method, dispatcher
 
 This is a dispatcher based on the request method. A different callback
-procedure can be registered for the supported request methods: GET,
-POST, PUT, HEAD.
+procedure can be registered for each request method: GET, POST, PUT,
+PATCH, DELETE, HEAD...
 
 see :ref:`AWS.Services.Dispatchers.Method` for the complete specification.
 

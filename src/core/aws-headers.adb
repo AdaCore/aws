@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2024, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -119,6 +119,7 @@ package body AWS.Headers is
         or else Pair.Name = Messages.Head_Token
         or else Pair.Name = Messages.Delete_Token
         or else Pair.Name = Messages.Connect_Token
+        or else Pair.Name = Messages.Patch_Token
         or else Pair.Name = HTTP_Version
       then
          --  And header line

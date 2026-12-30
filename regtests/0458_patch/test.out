@@ -1,0 +1,22 @@
+== HTTPV1
+200 PATCH PATCH /a type=[application/merge-patch+json] length=7 body=[{"a":1}]
+200 PATCH PATCH /b type=[] length=3 body=[bin]
+200 PATCH PATCH /c type=[application/merge-patch+json] length=2 body=[{}]
+200 PATCH PATCH /d type=[application/octet-stream] length=3 body=[bin]
+200 PATCH PATCH /empty type=[] length=0 body=[]
+200 PATCH PATCH /e type=[text/user] length=2 body=[{}]
+200 other PUT
+== HTTPV2
+200 PATCH PATCH /a type=[application/merge-patch+json] length=7 body=[{"a":1}]
+200 PATCH PATCH /b type=[] length=3 body=[bin]
+200 PATCH PATCH /c type=[application/merge-patch+json] length=2 body=[{}]
+200 PATCH PATCH /d type=[application/octet-stream] length=3 body=[bin]
+200 PATCH PATCH /empty type=[] length=0 body=[]
+200 PATCH PATCH /e type=[text/user] length=2 body=[{}]
+200 other PUT
+== retry
+patch: 1 request(s)
+patch, persistent: 1 request(s)
+put, persistent: 2 request(s)
+patch, Set_Retry (1): 2 request(s)
+patch, Create with Retry => 2: 3 request(s)

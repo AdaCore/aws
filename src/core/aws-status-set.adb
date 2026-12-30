@@ -865,6 +865,9 @@ package body AWS.Status.Set is
       elsif Method = Messages.Connect_Token then
          D.Method := Status.CONNECT;
 
+      elsif Method = Messages.Patch_Token then
+         D.Method := Status.PATCH;
+
       else
          D.Method := Status.EXTENSION_METHOD;
       end if;

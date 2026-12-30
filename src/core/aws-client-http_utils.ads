@@ -165,7 +165,8 @@ package AWS.Client.HTTP_Utils is
    --  and common headers, using a Connection.
 
    type Method_Kind is new Status.Request_Method
-     with Dynamic_Predicate => Method_Kind in GET | HEAD | PUT | DELETE;
+     with Dynamic_Predicate =>
+       Method_Kind in GET | HEAD | PUT | DELETE | PATCH;
 
    No_Data : constant Stream_Element_Array := [1 .. 0 => 0];
 

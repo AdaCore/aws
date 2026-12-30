@@ -59,9 +59,11 @@ package AWS.Status is
    type Data is private;
 
    type Request_Method is
-     (OPTIONS, GET, HEAD, POST, PUT, DELETE, TRACE, CONNECT, EXTENSION_METHOD);
+     (OPTIONS, GET, HEAD, POST, PUT, DELETE, TRACE, CONNECT, PATCH,
+      EXTENSION_METHOD);
    --  EXTENSION_METHOD indicates that a method is an extension-method,
-   --  ie none of the eight method tokens predefined in the RFC 2616.
+   --  ie none of the eight method tokens predefined in the RFC 2616 nor PATCH
+   --  defined in the RFC 5789.
 
    type Authorization_Type is (None, Basic, Digest);
 
@@ -77,8 +79,8 @@ package AWS.Status is
 
    function Method       (D : Data) return String with Inline;
    --  Returns the request method as a String. Useful to get the method String
-   --  for an extension-method, ie a method that is not already predefined
-   --  in the RFC 2616.
+   --  for an extension-method, ie a method that is not already part of
+   --  Request_Method.
 
    function Protocol     (D : Data) return Protocol_State with Inline;
    --  Get the current state of the protocol
