@@ -1428,6 +1428,9 @@ package body Ada2WSDL.Parser is
 
             procedure Analyze_Profile (Node : Subp_Spec'Class);
 
+            function Documentation return String;
+            --  Returns the comment of the routine, UTF-8 encoded
+
             ---------------------
             -- Analyze_Profile --
             ---------------------
@@ -1478,6 +1481,20 @@ package body Ada2WSDL.Parser is
                end if;
             end Analyze_Profile;
 
+            -------------------
+            -- Documentation --
+            -------------------
+
+            function Documentation return String is
+            begin
+               return Langkit_Support.Text.To_UTF8
+                 (Node.P_Parent_Basic_Decl.P_Doc);
+            exception
+               when Langkit_Support.Errors.Property_Error =>
+                  --  The comment is not properly formatted, ignore it
+                  return "";
+            end Documentation;
+
             Self         : constant Subp_Spec := As_Subp_Spec (Node);
             Routine_Kind : constant Ada_Node_Kind_Type :=
                              Self.F_Subp_Kind.Kind;
@@ -1489,7 +1506,8 @@ package body Ada2WSDL.Parser is
                   Img (Self.F_Subp_Name),
                   (if Routine_Kind = Ada_Subp_Kind_Function
                    then "function "
-                   else "procedure"));
+                   else "procedure"),
+                  Documentation);
             exception
                when E : Spec_Error =>
                   Raise_Spec_Error (Node, Exception_Message (E));

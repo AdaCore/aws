@@ -39,9 +39,12 @@ package Ada2WSDL.Definitions is
    -- Routine --
    -------------
 
-   procedure Start_Routine (NS, Name, Comment : String);
+   procedure Start_Routine
+     (NS, Name, Comment : String;
+      Documentation     : String := "");
    --  Must be called when a new routine named Name has been parsed in the
    --  Ada spec file. Comment is displayed before the procedure name.
+   --  Documentation is the comment found in the spec, UTF-8 encoded.
 
    procedure New_Formal (NS, Var_Name, Var_Type : String);
    --  Must be called for each formal parameter parsed. This new formal
@@ -132,7 +135,8 @@ package Ada2WSDL.Definitions is
 
       case Def_Mode is
          when Routine =>
-            Return_Type : Parameter_Access;
+            Return_Type   : Parameter_Access;
+            Documentation : Unbounded_String;
 
          when Table =>
             Length : Natural;
@@ -173,5 +177,9 @@ package Ada2WSDL.Definitions is
 
    function NS_Prefix (Value : String) return String;
    --  Returns the name-space prefix for the given name-space value
+
+   function NS_Value (Prefix : String) return String;
+   --  Returns the name-space value for the given name-space prefix, or the
+   --  empty string if not found.
 
 end Ada2WSDL.Definitions;

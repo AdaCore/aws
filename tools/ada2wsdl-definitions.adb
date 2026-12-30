@@ -195,6 +195,21 @@ package body Ada2WSDL.Definitions is
       end if;
    end NS_Prefix;
 
+   --------------
+   -- NS_Value --
+   --------------
+
+   function NS_Value (Prefix : String) return String is
+   begin
+      for P in Name_Spaces_Map.Iterate loop
+         if NS_Prefix (NS_Maps.Key (P)) = Prefix then
+            return NS_Maps.Key (P);
+         end if;
+      end loop;
+
+      return "";
+   end NS_Value;
+
    ----------------------
    -- Register_Derived --
    ----------------------
@@ -404,13 +419,17 @@ package body Ada2WSDL.Definitions is
    -- Start_Routine --
    -------------------
 
-   procedure Start_Routine (NS, Name, Comment : String) is
+   procedure Start_Routine
+     (NS, Name, Comment : String;
+      Documentation     : String := "")
+   is
       D : Definition (Routine);
    begin
       Check_Routine (Name);
 
-      D.NS := +NS;
-      D.Name := +Name;
+      D.NS            := +NS;
+      D.Name          := +Name;
+      D.Documentation := +Documentation;
 
       API.Append (D);
 

@@ -21,6 +21,7 @@ replacements.
    high_level_services
    using_soap
    using_wsdl
+   using_rest
    working_with_mails
    ldap
    jabber

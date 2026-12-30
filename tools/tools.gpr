@@ -51,10 +51,14 @@ project Tools is
 
          case Shared.LAL is
             when "Installed" =>
-               for Main use project'Main & ("ada2wsdl-main.adb");
+               for Main use project'Main &
+                 ("ada2wsdl-main.adb", "ada2openapi-main.adb");
             when "Disabled" =>
                for Locally_Removed_Files use Project'Locally_Removed_Files &
-                 ("ada2wsdl.ads", "ada2wsdl.adb",
+                 ("ada2openapi.ads",
+                  "ada2openapi-main.ads", "ada2openapi-main.adb",
+                  "ada2openapi-writer.ads", "ada2openapi-writer.adb",
+                  "ada2wsdl.ads", "ada2wsdl.adb",
                   "ada2wsdl-definitions.ads", "ada2wsdl-definitions.adb",
                   "ada2wsdl-generator.ads", "ada2wsdl-generator.adb",
                   "ada2wsdl-main.ads", "ada2wsdl-main.adb",
@@ -90,6 +94,7 @@ project Tools is
 
    package Builder is
       for Switches (others) use Shared.Builder'Switches (others);
+      for Executable ("ada2openapi-main.adb") use "ada2openapi";
       for Executable ("ada2wsdl-main.adb") use "ada2wsdl";
       for Executable ("wsdl2aws-main.adb") use "wsdl2aws";
    end Builder;

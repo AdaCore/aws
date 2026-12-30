@@ -1,0 +1,530 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "API",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080/v1"
+    }
+  ],
+  "paths": {
+    "/API/Echo": {
+      "post": {
+        "operationId": "Echo",
+        "summary": "Return Item",
+        "description": "Return Item. This is the description of the routine, it is on several\nlines and has \"quotes\" and a \\.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "Item"
+                ],
+                "properties": {
+                  "Item": {
+                    "$ref": "#/components/schemas/Simple"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Simple"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/API/Plus": {
+      "post": {
+        "operationId": "Plus",
+        "summary": "Add Rate to Value",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "Value",
+                  "Rate"
+                ],
+                "properties": {
+                  "Value": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  },
+                  "Rate": {
+                    "$ref": "#/components/schemas/Half"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Percent"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/API/Move": {
+      "post": {
+        "operationId": "Move",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "From",
+                  "To",
+                  "Way"
+                ],
+                "properties": {
+                  "From": {
+                    "$ref": "#/components/schemas/API.Point"
+                  },
+                  "To": {
+                    "$ref": "#/components/schemas/API_Types.Point"
+                  },
+                  "Way": {
+                    "$ref": "#/components/schemas/Points"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ratio"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/API/Paint": {
+      "post": {
+        "operationId": "Paint",
+        "summary": "Paint the points",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "C",
+                  "Id",
+                  "Where"
+                ],
+                "properties": {
+                  "C": {
+                    "$ref": "#/components/schemas/Color"
+                  },
+                  "Id": {
+                    "type": "string"
+                  },
+                  "Where": {
+                    "$ref": "#/components/schemas/Triple"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Success"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/API/Decode": {
+      "post": {
+        "operationId": "Decode",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "Data"
+                ],
+                "properties": {
+                  "Data": {
+                    "type": "string",
+                    "contentEncoding": "base64"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/API/Last_Problem": {
+      "post": {
+        "operationId": "Last_Problem",
+        "summary": "Return the last problem, if any",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/API.Problem"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/API/Reset": {
+      "post": {
+        "operationId": "Reset",
+        "summary": "Reset the service",
+        "description": "Reset the service\n\nAll points are lost.",
+        "responses": {
+          "204": {
+            "description": "Success"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Character": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1
+      },
+      "Percent": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "Half": {
+        "$ref": "#/components/schemas/Percent",
+        "minimum": 0,
+        "maximum": 50
+      },
+      "Ratio": {
+        "type": "number",
+        "format": "float",
+        "minimum": -1.50000000000000E+00,
+        "maximum": 1.50000000000000E+00
+      },
+      "Color": {
+        "type": "string",
+        "enum": [
+          "Red",
+          "Green",
+          "Blue"
+        ]
+      },
+      "Triple": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "minItems": 3,
+        "maxItems": 3
+      },
+      "API.Point": {
+        "type": "object",
+        "required": [
+          "X",
+          "Y"
+        ],
+        "properties": {
+          "X": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "Y": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "Points": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/API.Point"
+        }
+      },
+      "API.Problem": {
+        "type": "object",
+        "required": [
+          "Reason",
+          "Level"
+        ],
+        "properties": {
+          "Reason": {
+            "type": "string"
+          },
+          "Level": {
+            "$ref": "#/components/schemas/Character"
+          }
+        }
+      },
+      "Simple": {
+        "type": "object",
+        "required": [
+          "I1",
+          "I2",
+          "I3",
+          "I4",
+          "I5",
+          "I6",
+          "I7",
+          "F1",
+          "F2",
+          "F3",
+          "B",
+          "D1",
+          "D2",
+          "D3",
+          "D4",
+          "U"
+        ],
+        "properties": {
+          "I1": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "I2": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "I3": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "I4": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "I5": {
+            "type": "integer",
+            "minimum": -32768,
+            "maximum": 32767
+          },
+          "I6": {
+            "type": "integer",
+            "minimum": -128,
+            "maximum": 127
+          },
+          "I7": {
+            "type": "integer"
+          },
+          "F1": {
+            "type": "number",
+            "format": "float"
+          },
+          "F2": {
+            "type": "number",
+            "format": "double"
+          },
+          "F3": {
+            "type": "number"
+          },
+          "B": {
+            "type": "boolean"
+          },
+          "D1": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "D2": {
+            "type": "string",
+            "format": "date"
+          },
+          "D3": {
+            "type": "string",
+            "format": "time"
+          },
+          "D4": {
+            "type": "string",
+            "format": "duration"
+          },
+          "U": {
+            "type": "string",
+            "format": "uri-reference"
+          }
+        }
+      },
+      "API_Types.Point": {
+        "type": "object",
+        "required": [
+          "X",
+          "Y"
+        ],
+        "properties": {
+          "X": {
+            "type": "number",
+            "format": "double"
+          },
+          "Y": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string",
+            "format": "uri-reference"
+          }
+        }
+      }
+    }
+  }
+}
+
+api.json already exists, use -f option to replace.
+    "title": "My API",
+    "version": "2.1"
+    "/My%20API/Echo": {
+    "/My%20API/Plus": {
+    "/My%20API/Move": {
+    "/My%20API/Paint": {
+    "/My%20API/Decode": {
+    "/My%20API/Last_Problem": {
+    "/My%20API/Reset": {
+
+ada2openapi: wrong.ads:21:4: access type Int_Access unsupported in WSDL
+False
