@@ -54,10 +54,6 @@ package body Ada2WSDL.Generator is
                   SOAP.Name_Space.Value
                     (SOAP.Name_Space.AWS) & WS_Name & "_def/";
 
-      T_NS    : constant String :=
-                  (SOAP.Name_Space.Value
-                     (SOAP.Name_Space.AWS) & WS_Name & "_pkg/");
-
       procedure Write_Header;
       --  Write WSDL header
 
@@ -186,12 +182,16 @@ package body Ada2WSDL.Generator is
          Put      ("   " & Name_Space.Image (Name_Space.XSD));
 
          if Options.Document then
-            --  Ensure the main name-space is generated, this is needed if
-            --  the schema is empty (no user defined types), yet the elements
-            --  to be generated for the document style will reference this
-            --  name-space.
+            --  Ensure the name-space of the routines is generated, this is
+            --  needed if the schema is empty (no user defined types), yet the
+            --  elements to be generated for the document style will reference
+            --  this name-space.
 
-            Insert_NS (T_NS);
+            for A of List.all loop
+               if A.Def_Mode = Routine then
+                  Insert_NS (-A.NS);
+               end if;
+            end loop;
          end if;
 
          --  Write all name spaces
@@ -267,7 +267,9 @@ package body Ada2WSDL.Generator is
 
                if Options.Document then
                   declare
-                     Prefix : constant String := NS_Prefix (T_NS);
+                     --  The element is in the schema of the routine's
+                     --  package, whatever the name of the service.
+                     Prefix : constant String := NS_Prefix (-R.NS);
                   begin
                      Put_Line
                        ("      <wsdl:part name=""parameters"" "

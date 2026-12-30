@@ -1,0 +1,21 @@
+== default
+targetNamespace="http://soapaws/Shop-Orders_def/"
+xmlns:n1="http://soapaws/Shop_pkg/Orders_pkg/">
+targetNamespace="http://soapaws/Shop_pkg/Orders_pkg/">
+<wsdl:part name="parameters" element="n1:Parameters_Total"/>
+<wsdl:part name="parameters" element="n1:Result_Total"/>
+<wsdl:part name="parameters" element="n1:Parameters_Discount"/>
+<wsdl:part name="parameters" element="n1:Result_Discount"/>
+== store
+targetNamespace="http://soapaws/Store_def/"
+xmlns:n1="http://soapaws/Shop_pkg/Orders_pkg/">
+targetNamespace="http://soapaws/Shop_pkg/Orders_pkg/">
+<wsdl:part name="parameters" element="n1:Parameters_Total"/>
+<wsdl:part name="parameters" element="n1:Result_Total"/>
+<wsdl:part name="parameters" element="n1:Parameters_Discount"/>
+<wsdl:part name="parameters" element="n1:Result_Discount"/>
+== call
+total 30
+price 8
+total 30
+price 6
