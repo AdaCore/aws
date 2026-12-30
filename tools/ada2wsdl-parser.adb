@@ -1,7 +1,7 @@
 ----------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2003-2025, AdaCore                     --
+--                     Copyright (C) 2003-2026, AdaCore                     --
 --                                                                          --
 --  This is free software;  you can redistribute it  and/or modify it       --
 --  under terms of the  GNU General Public License as published  by the     --
@@ -2033,6 +2033,7 @@ package body Ada2WSDL.Parser is
          T_Def   : constant Type_Def := Node.As_Type_Decl.F_Type_Def;
          Modulus : constant SOAP.Types.Unsigned_Long :=
                      Compute_Value (T_Def.As_Mod_Int_Type_Def.F_Expr);
+         --  Note that a modulus of 2**64 is wrapped to 0
 
          --------------
          -- Get_Last --
@@ -2045,7 +2046,13 @@ package body Ada2WSDL.Parser is
 
       begin
          if Base then
-            if Modulus = SOAP.Types.Unsigned_Long
+            if Modulus = 0 then
+               --  The modulus is 2**64, this must be checked first as 0 is
+               --  lower than all the modulus tested below.
+
+               return Build_Type ("unsigned_long");
+
+            elsif Modulus = SOAP.Types.Unsigned_Long
               (SOAP.Types.Unsigned_Byte'Modulus)
             then
                return Build_Type ("unsigned_byte");
