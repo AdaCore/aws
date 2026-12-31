@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2003-2020, AdaCore                     --
+--                     Copyright (C) 2003-2026, AdaCore                     --
 --                                                                          --
 --  This is free software;  you can redistribute it  and/or modify it       --
 --  under terms of the  GNU General Public License as published  by the     --
@@ -17,11 +17,7 @@
 ------------------------------------------------------------------------------
 
 with Ada.Calendar;
-with Ada.Characters.Handling;
-with Ada.Containers.Indefinite_Hashed_Maps;
-with Ada.Containers.Vectors;
-with Ada.Exceptions;
-with Ada.Strings.Hash;
+with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 
 with GNAT.Calendar.Time_IO;
@@ -29,502 +25,20 @@ with GNAT.Calendar.Time_IO;
 with AWS.Containers.String_Vectors;
 with AWS.Utils;
 with SOAP.Name_Space;
-with SOAP.Types;
-with SOAP.WSDL;
 
+with Ada2WSDL.Definitions;
 with Ada2WSDL.Options;
 
 package body Ada2WSDL.Generator is
 
    use Ada;
+   use Ada.Strings.Unbounded;
    use SOAP;
 
-   --  Data structure for API's description
-
-   type Parameter;
-   type Parameter_Access is access Parameter;
-
-   type Parameter is record
-      Name      : Unbounded_String;
-      Type_Name : Unbounded_String;
-      XSD_Name  : Unbounded_String;
-      Next      : Parameter_Access;
-   end record;
-
-   type Mode is (Routine, Structure, Table, Simple_Type, Enumeration);
-
-   type Definition (Def_Mode : Mode := Routine) is record
-      Name       : Unbounded_String;
-      NS         : Unbounded_String;
-      Parameters : Parameter_Access;
-      Last       : Parameter_Access;
-
-      case Def_Mode is
-         when Routine =>
-            Return_Type : Parameter_Access;
-
-         when Table =>
-            Length : Natural;
-
-         when Simple_Type =>
-            Min, Max : Unbounded_String;
-            Len      : Unbounded_String;
-
-         when Structure | Enumeration =>
-            null;
-      end case;
-   end record;
-
-   package Profiles is new Containers.Vectors (Positive, Definition);
-
-   API : Profiles.Vector;
-   --  All definitions found for the current API
-
-   Schema_Needed : Boolean := False;
-   --  Set to True if a WSDL schema is to be writed
-
-   package NS_Maps is new Ada.Containers.Indefinite_Hashed_Maps
-     (String, Positive, Ada.Strings.Hash, "=", "=");
-
-   Name_Spaces : NS_Maps.Map;
-   NS_Num      : Natural := 0;
-   --  Each name-space is named n<N> where <N> is a number starting at 1
-   --  and incrementing. NS_Num is this number. The Name_Spaces map keep the
-   --  relation between the name-space value (string http://.../) and the
-   --  actual number. The name-spaces are then written into the WSDL document
-   --  header and referenced by the elements of the WSDL.
-
-   procedure Insert_NS (Value : String);
-   --  Insert a new namespace value into Name_Spaces table
-
-   function NS_Prefix (Value : String) return String;
-   --  Returns the name space prefix for the given name space value
-
-   function "+" (S : String) return Unbounded_String
-      renames To_Unbounded_String;
+   use Ada2WSDL.Definitions;
 
    function "-" (S : Unbounded_String) return String
       renames To_String;
-
-   function To_XSD (NS, Ada_Type : String) return String;
-
-   procedure Check_Routine (Name : String);
-   --  Checks the routine name, no overloading is allowed, raises
-   --  Constraint_Error if name already exits.
-
-   -------------------
-   -- Check_Routine --
-   -------------------
-
-   procedure Check_Routine (Name : String) is
-      use Exceptions;
-   begin
-      for A of API loop
-         if A.Def_Mode = Routine
-           and then To_String (A.Name) = Name
-         then
-            Raise_Exception
-              (Spec_Error'Identity,
-               "routine " & Name & " already found, no overloading allowed.");
-         end if;
-      end loop;
-   end Check_Routine;
-
-   ---------------
-   -- Insert_NS --
-   ---------------
-
-   procedure Insert_NS (Value : String) is
-      P       : NS_Maps.Cursor;
-      Success : Boolean;
-   begin
-      if not Name_Spaces.Contains (Value)
-        and then Value /= SOAP.Name_Space.XSD_URL
-      then
-         NS_Num := NS_Num + 1;
-         Name_Spaces.Insert (Value, NS_Num, P, Success);
-      end if;
-   end Insert_NS;
-
-   -------------------
-   -- New_Component --
-   -------------------
-
-   procedure New_Component (NS, Comp_Name, Comp_Type : String) is
-      New_P : constant not null Parameter_Access :=
-                new Parameter'
-                  (+Comp_Name, +Comp_Type, +To_XSD (NS, Comp_Type), null);
-   begin
-      if Options.Verbose then
-         Text_IO.Put_Line
-           ("        " & Comp_Name & " : " & Comp_Type
-              & " (" & (-New_P.XSD_Name) & ')');
-      end if;
-
-      Insert_NS (NS);
-
-      if API (API.Last_Index).Parameters = null then
-         API (API.Last_Index).Parameters := New_P;
-      else
-         API (API.Last_Index).Last.Next := New_P;
-      end if;
-
-      API (API.Last_Index).Last := New_P;
-   end New_Component;
-
-   ----------------
-   -- New_Formal --
-   ----------------
-
-   procedure New_Formal (NS, Var_Name, Var_Type : String) is
-      New_P : constant not null Parameter_Access :=
-                new Parameter'
-                  (+Var_Name, +Var_Type, +To_XSD (NS, Var_Type), null);
-   begin
-      if Options.Verbose then
-         Text_IO.Put_Line
-           ("        " & Var_Name & " : " & Var_Type
-              & " (" & (-New_P.XSD_Name) & ')');
-      end if;
-
-      Insert_NS (NS);
-
-      if API (API.Last_Index).Parameters = null then
-         API (API.Last_Index).Parameters := New_P;
-      else
-         API (API.Last_Index).Last.Next := New_P;
-      end if;
-
-      API (API.Last_Index).Last := New_P;
-   end New_Formal;
-
-   -----------------
-   -- New_Literal --
-   -----------------
-
-   procedure New_Literal (Name : String) is
-      New_P : constant not null Parameter_Access :=
-                new Parameter'(+Name, +"", +"", null);
-   begin
-      if Options.Verbose then
-         Text_IO.Put_Line ("        " & Name);
-      end if;
-
-      if API (API.Last_Index).Parameters = null then
-         API (API.Last_Index).Parameters := New_P;
-      else
-         API (API.Last_Index).Last.Next := New_P;
-      end if;
-
-      API (API.Last_Index).Last := New_P;
-   end New_Literal;
-
-   ---------------
-   -- NS_Prefix --
-   ---------------
-
-   function NS_Prefix (Value : String) return String is
-      use AWS;
-   begin
-      if Value = "" then
-         return "tns";
-      else
-         return 'n' & Utils.Image (Name_Spaces.Element (Value));
-      end if;
-   end NS_Prefix;
-
-   ----------------------
-   -- Register_Derived --
-   ----------------------
-
-   procedure Register_Derived
-     (NS, Name : String;
-      Def      : Type_Data)
-   is
-      New_P : constant not null Parameter_Access :=
-                new Parameter'
-                  (+Name, Def.Name, +To_XSD (-Def.NS, -Def.Name), null);
-      D     : Definition (Simple_Type);
-   begin
-      --  We need to write a schema for this derived type
-      Schema_Needed := True;
-
-      Insert_NS (NS);
-
-      D.NS         := +NS;
-      D.Name       := +Name;
-      D.Parameters := New_P;
-      D.Min        := Def.Min;
-      D.Max        := Def.Max;
-      D.Len        := Def.Len;
-
-      if Name = "Character" and then -Def.Len = "1" then
-         --  We special case the Character schema as we don't want it to
-         --  interfer with the current defintion. As soon as we found it we
-         --  prepend it into to API to ensure that it is generated in the
-         --  final schema.
-
-         if API (API.First_Index).Element.Name /= Name then
-            API.Prepend (D);
-         end if;
-
-      else
-         API.Append (D);
-      end if;
-
-      if not Options.Quiet then
-         Text_IO.Put
-           ("   - derived         " & Name & " is new " & (-Def.Name));
-
-         if Options.Verbose then
-            Text_IO.Put_Line (" (" & (-New_P.XSD_Name) & ')');
-         else
-            Text_IO.New_Line;
-         end if;
-      end if;
-   end Register_Derived;
-
-   -------------------
-   -- Register_Type --
-   -------------------
-
-   procedure Register_Type
-     (NS, Name : String;
-      Def      : Type_Data)
-   is
-      New_P : constant not null Parameter_Access :=
-                new Parameter'
-                  (+Name, Def.Name, +To_XSD (-Def.NS, -Def.Name), null);
-      D     : Definition (Simple_Type);
-   begin
-      if not Type_Exists (NS, Name) then
-         --  We need to write a schema for this derived type
-         Schema_Needed := True;
-
-         Insert_NS (NS);
-
-         D.NS         := +NS;
-         D.Name       := +Name;
-         D.Parameters := New_P;
-         D.Min        := Def.Min;
-         D.Max        := Def.Max;
-
-         API.Append (D);
-
-         if not Options.Quiet then
-            Text_IO.Put
-              ("   - new type        " & Name & " is " & (-Def.Name));
-
-            if Options.Verbose then
-               Text_IO.Put_Line (" (" & (-New_P.XSD_Name) & ')');
-            else
-               Text_IO.New_Line;
-            end if;
-         end if;
-      end if;
-   end Register_Type;
-
-   -----------------
-   -- Return_Type --
-   -----------------
-
-   procedure Return_Type (NS, Name, Spec_Name : String) is
-      New_P : constant not null Parameter_Access :=
-                new Parameter'(+Spec_Name & "_Result",
-                               +Name, +To_XSD (NS, Name), null);
-   begin
-      Insert_NS (NS);
-
-      if Options.Verbose then
-         Text_IO.Put_Line
-           ("        return " & Name & " (" & (-New_P.XSD_Name) & ')');
-      end if;
-
-      API (API.Last_Index).Return_Type := New_P;
-   end Return_Type;
-
-   -----------------
-   -- Start_Array --
-   -----------------
-
-   procedure Start_Array
-     (NS, Name                     : String;
-      Component_NS, Component_Type : String;
-      Length                       : Natural := 0)
-   is
-      New_P : constant not null Parameter_Access :=
-                new Parameter'(+"item", +Component_Type,
-                               +To_XSD (Component_NS, Component_Type), null);
-      D     : Definition (Table);
-   begin
-      if not Type_Exists (NS, Name) then
-         --  We need to write a schema for this record
-         Schema_Needed := True;
-
-         Insert_NS (NS);
-
-         D.NS         := +NS;
-         D.Name       := +Name;
-         D.NS         := +NS;
-         D.Parameters := New_P;
-         D.Length     := Length;
-
-         API.Append (D);
-
-         if not Options.Quiet then
-            Text_IO.Put ("   - array (");
-
-            if Length = 0 then
-               --  An unconstrained array
-               Text_IO.Put ("<>");
-            else
-               Text_IO.Put (AWS.Utils.Image (Length));
-            end if;
-
-            Text_IO.Put (")");
-            Text_IO.Set_Col (22);
-            Text_IO.Put (Name & " of " & Component_Type);
-
-            if Options.Verbose then
-               Text_IO.Put_Line (" (" & (-New_P.XSD_Name) & ')');
-            else
-               Text_IO.New_Line;
-            end if;
-         end if;
-      end if;
-   end Start_Array;
-
-   -----------------------
-   -- Start_Enumeration --
-   -----------------------
-
-   procedure Start_Enumeration (NS, Name : String) is
-      D : Definition (Enumeration);
-   begin
-      if not Type_Exists (NS, Name) then
-         --  We need to write a schema for this derived type
-         Schema_Needed := True;
-
-         Insert_NS (NS);
-
-         D.NS         := +NS;
-         D.Name       := +Name;
-         D.Parameters := null;
-
-         API.Append (D);
-
-         if not Options.Quiet then
-            Text_IO.Put_Line ("   - enumeration     " & Name);
-         end if;
-      end if;
-   end Start_Enumeration;
-
-   ------------------
-   -- Start_Record --
-   ------------------
-
-   procedure Start_Record (NS, Name : String) is
-      D : Definition (Structure);
-   begin
-      if not Type_Exists (NS, Name) then
-         --  We need to write a schema for this record
-         Schema_Needed := True;
-
-         Insert_NS (NS);
-
-         D.NS   := +NS;
-         D.Name := +Name;
-
-         API.Append (D);
-
-         if not Options.Quiet then
-            Text_IO.Put_Line ("   - record          " & Name);
-         end if;
-      end if;
-   end Start_Record;
-
-   -------------------
-   -- Start_Routine --
-   -------------------
-
-   procedure Start_Routine (NS, Name, Comment : String) is
-      D : Definition (Routine);
-   begin
-      Check_Routine (Name);
-
-      D.NS := +NS;
-      D.Name := +Name;
-
-      API.Append (D);
-
-      if not Options.Quiet then
-         Text_IO.Put_Line ("   > " & Comment & "       " & Name);
-      end if;
-   end Start_Routine;
-
-   ------------
-   -- To_XSD --
-   ------------
-
-   function To_XSD (NS, Ada_Type : String) return String is
-      P        : WSDL.Parameter_Type;
-      Standard : Boolean;
-   begin
-      Insert_NS (NS);
-
-      if Characters.Handling.To_Lower (Ada_Type) = "character" then
-         --  First generate the Character derived type if needed
-
-         declare
-            Def : constant Type_Data :=
-                    (NS   => +SOAP.Name_Space.XSD_URL,
-                     Name => +"String",
-                     Min  => Null_Unbounded_String,
-                     Max  => Null_Unbounded_String,
-                     Len  => +"1");
-         begin
-            Register_Derived
-              (NS   => Name_Space.Value (Name_Space.AWS) & "Standard_pkg/",
-               Name => "Character",
-               Def  => Def);
-         end;
-
-         return NS_Prefix
-           (Name_Space.Value (Name_Space.AWS) & "Standard_pkg/")
-           & ":Character";
-
-      elsif Ada_Type = "SOAP_Base64" then
-         return Types.XML_Base64_Binary;
-      end if;
-
-      WSDL.From_Ada (Ada_Type, P, Standard);
-
-      if Standard then
-         return WSDL.To_XSD (P);
-
-      else
-         --  We suppose here that this is a composite type (record/array)
-         --  and that a corresponding entry will be found in the schema.
-         return NS_Prefix (NS) & ':' & Ada_Type;
-      end if;
-   end To_XSD;
-
-   -----------------
-   -- Type_Exists --
-   -----------------
-
-   function Type_Exists (NS, Name : String) return Boolean is
-   begin
-      for A of API loop
-         if A.Def_Mode in Structure | Simple_Type | Enumeration | Table then
-            if -A.Name = Name and then -A.NS = NS then
-               return True;
-            end if;
-         end if;
-      end loop;
-
-      return False;
-   end Type_Exists;
 
    -----------
    -- Write --
@@ -539,10 +53,6 @@ package body Ada2WSDL.Generator is
       NS      : constant String :=
                   SOAP.Name_Space.Value
                     (SOAP.Name_Space.AWS) & WS_Name & "_def/";
-
-      T_NS    : constant String :=
-                  (SOAP.Name_Space.Value
-                     (SOAP.Name_Space.AWS) & WS_Name & "_pkg/");
 
       procedure Write_Header;
       --  Write WSDL header
@@ -634,7 +144,7 @@ package body Ada2WSDL.Generator is
 
          --  Output all operations info
 
-         for A of API loop
+         for A of List.all loop
             if A.Def_Mode = Routine then
                New_Line;
                Write_Operation (A);
@@ -672,12 +182,16 @@ package body Ada2WSDL.Generator is
          Put      ("   " & Name_Space.Image (Name_Space.XSD));
 
          if Options.Document then
-            --  Ensure the main name-space is generated, this is needed if
-            --  the schema is empty (no user defined types), yet the elements
-            --  to be generated for the document style will reference this
-            --  name-space.
+            --  Ensure the name-space of the routines is generated, this is
+            --  needed if the schema is empty (no user defined types), yet the
+            --  elements to be generated for the document style will reference
+            --  this name-space.
 
-            Insert_NS (T_NS);
+            for A of List.all loop
+               if A.Def_Mode = Routine then
+                  Insert_NS (-A.NS);
+               end if;
+            end loop;
          end if;
 
          --  Write all name spaces
@@ -753,7 +267,9 @@ package body Ada2WSDL.Generator is
 
                if Options.Document then
                   declare
-                     Prefix : constant String := NS_Prefix (T_NS);
+                     --  The element is in the schema of the routine's
+                     --  package, whatever the name of the service.
+                     Prefix : constant String := NS_Prefix (-R.NS);
                   begin
                      Put_Line
                        ("      <wsdl:part name=""parameters"" "
@@ -792,7 +308,7 @@ package body Ada2WSDL.Generator is
          end Write_Message;
 
       begin
-         for A of API loop
+         for A of List.all loop
             if A.Def_Mode = Routine then
                Write_Message (A);
             end if;
@@ -843,7 +359,7 @@ package body Ada2WSDL.Generator is
 
          --  Output all operations info
 
-         for A of API loop
+         for A of List.all loop
             if A.Def_Mode = Routine then
                if Found then
                   New_Line;
@@ -1046,7 +562,7 @@ package body Ada2WSDL.Generator is
 
             --  Output all structures
 
-            for A of API loop
+            for A of List.all loop
                if A.Def_Mode in Structure | Table | Simple_Type
                  | Enumeration | Routine
                  and then -A.NS = NS
@@ -1102,8 +618,8 @@ package body Ada2WSDL.Generator is
          --  Record all schemas defined
 
       begin
-         if Schema_Needed or else Options.Document then
-            for A of API loop
+         if Has_Types or else Options.Document then
+            for A of List.all loop
                case A.Def_Mode is
                   when Structure | Table | Simple_Type | Enumeration =>
                      if not Schemas.Contains (-A.NS) then

@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions name="Orders"
+   targetNamespace="urn:aws:Orders"
+   xmlns:tns="urn:aws:Orders"
+   xmlns="http://schemas.xmlsoap.org/wsdl/"
+   xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+   xmlns:xs="http://www.w3.org/2001/XMLSchema">
+
+   <types>
+      <xs:schema targetNamespace="urn:aws:Orders">
+         <xs:simpleType name="Order_Id">
+            <xs:restriction base="xs:int">
+               <xs:minInclusive value="1"/>
+               <xs:maxInclusive value="1000"/>
+            </xs:restriction>
+         </xs:simpleType>
+
+         <xs:simpleType name="State">
+            <xs:restriction base="xs:string">
+               <xs:enumeration value="Pending"/>
+               <xs:enumeration value="Shipped"/>
+            </xs:restriction>
+         </xs:simpleType>
+
+         <xs:complexType name="Payment">
+            <xs:choice>
+               <xs:element name="Card" type="xs:string"/>
+               <xs:element name="Cash" type="xs:double"/>
+            </xs:choice>
+         </xs:complexType>
+
+         <xs:complexType name="Weight">
+            <xs:simpleContent>
+               <xs:extension base="xs:int">
+                  <xs:attribute name="unit" type="xs:string"/>
+               </xs:extension>
+            </xs:simpleContent>
+         </xs:complexType>
+
+         <xs:complexType name="Line">
+            <xs:all>
+               <xs:element name="Product" type="xs:string"/>
+               <xs:element name="Quantity" type="xs:int"/>
+            </xs:all>
+         </xs:complexType>
+
+         <xs:complexType name="Tag">
+            <xs:all>
+               <xs:element name="Key" type="xs:string"/>
+               <xs:element name="Value" type="xs:string"/>
+            </xs:all>
+         </xs:complexType>
+
+         <xs:complexType name="Line_Set">
+            <xs:sequence>
+               <xs:element name="Line" type="tns:Line"
+                           minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+         </xs:complexType>
+
+         <xs:complexType name="Code_Set">
+            <xs:sequence>
+               <xs:element name="x" type="xs:int"
+                           minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+         </xs:complexType>
+
+         <xs:complexType name="Order">
+            <xs:sequence>
+               <xs:element name="Id" type="tns:Order_Id"/>
+               <xs:element name="Customer" type="xs:string"/>
+               <xs:element name="Status" type="tns:State"/>
+               <xs:element name="Serial" type="xs:unsignedLong"/>
+               <xs:element name="Paid" type="tns:Payment"/>
+               <xs:element name="Load" type="tns:Weight"/>
+               <xs:element name="Lines" type="tns:Line_Set"/>
+               <xs:element name="Codes" type="tns:Code_Set"/>
+               <xs:element name="Priority" type="xs:int" minOccurs="0"/>
+               <xs:element name="Notes" type="xs:string"
+                           minOccurs="0" maxOccurs="10"/>
+               <xs:element name="Tags" type="tns:Tag"
+                           minOccurs="0" maxOccurs="10"/>
+            </xs:sequence>
+         </xs:complexType>
+      </xs:schema>
+   </types>
+
+   <message name="Store_Request">
+      <part name="Item" type="tns:Order"/>
+   </message>
+
+   <message name="Store_Response">
+      <part name="Result" type="tns:Order_Id"/>
+   </message>
+
+   <portType name="Orders_PortType">
+      <operation name="Store">
+         <input message="tns:Store_Request"/>
+         <output message="tns:Store_Response"/>
+      </operation>
+   </portType>
+
+   <binding name="Orders_Binding" type="tns:Orders_PortType">
+      <soap:binding style="rpc"
+                    transport="http://schemas.xmlsoap.org/soap/http"/>
+      <operation name="Store">
+         <soap:operation soapAction="Store"/>
+         <input>
+            <soap:body use="literal" namespace="urn:aws:Orders"/>
+         </input>
+         <output>
+            <soap:body use="literal" namespace="urn:aws:Orders"/>
+         </output>
+      </operation>
+   </binding>
+
+   <service name="Orders">
+      <port name="Orders_Port" binding="tns:Orders_Binding">
+         <soap:address location="http://localhost:8080/orders"/>
+      </port>
+   </service>
+</definitions>

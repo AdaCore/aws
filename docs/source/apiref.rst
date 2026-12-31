@@ -622,6 +622,20 @@ AWS.Response
 
       \newpage
 
+.. _AWS.Response.Problem:
+
+AWS.Response.Problem
+====================
+
+.. index:: AWS.Response.Problem
+
+.. literalinclude:: ../build/apirefs/aws-response-problem.ads
+   :language: ada
+
+.. raw:: latex
+
+      \newpage
+
 .. _AWS.Server:
 
 AWS.Response.Set
@@ -770,6 +784,20 @@ AWS.Services.Dispatchers.Method
 .. index:: AWS.Services.Dispatchers.Method
 
 .. literalinclude:: ../build/apirefs/aws-services-dispatchers-method.ads
+   :language: ada
+
+.. raw:: latex
+
+      \newpage
+
+.. _AWS.Services.Dispatchers.Route:
+
+AWS.Services.Dispatchers.Route
+==============================
+
+.. index:: AWS.Services.Dispatchers.Route
+
+.. literalinclude:: ../build/apirefs/aws-services-dispatchers-route.ads
    :language: ada
 
 .. raw:: latex
@@ -1098,6 +1126,20 @@ SOAP.Client
 
       \newpage
 
+.. _SOAP.Client.REST:
+
+SOAP.Client.REST
+================
+
+.. index:: SOAP.Client.REST
+
+.. literalinclude:: ../build/apirefs/soap-client-rest.ads
+   :language: ada
+
+.. raw:: latex
+
+      \newpage
+
 .. _SOAP.Dispatchers:
 
 SOAP.Dispatchers
@@ -1134,6 +1176,20 @@ SOAP.Message
 .. index:: SOAP.Message
 
 .. literalinclude:: ../build/apirefs/soap-message.ads
+   :language: ada
+
+.. raw:: latex
+
+      \newpage
+
+.. _SOAP.Message.JSON:
+
+SOAP.Message.JSON
+=================
+
+.. index:: SOAP.Message.JSON
+
+.. literalinclude:: ../build/apirefs/soap-message-json.ads
    :language: ada
 
 .. raw:: latex

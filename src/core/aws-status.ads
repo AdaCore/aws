@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2024, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -59,9 +59,11 @@ package AWS.Status is
    type Data is private;
 
    type Request_Method is
-     (OPTIONS, GET, HEAD, POST, PUT, DELETE, TRACE, CONNECT, EXTENSION_METHOD);
+     (OPTIONS, GET, HEAD, POST, PUT, DELETE, TRACE, CONNECT, PATCH,
+      EXTENSION_METHOD);
    --  EXTENSION_METHOD indicates that a method is an extension-method,
-   --  ie none of the eight method tokens predefined in the RFC 2616.
+   --  ie none of the eight method tokens predefined in the RFC 2616 nor PATCH
+   --  defined in the RFC 5789.
 
    type Authorization_Type is (None, Basic, Digest);
 
@@ -77,8 +79,8 @@ package AWS.Status is
 
    function Method       (D : Data) return String with Inline;
    --  Returns the request method as a String. Useful to get the method String
-   --  for an extension-method, ie a method that is not already predefined
-   --  in the RFC 2616.
+   --  for an extension-method, ie a method that is not already part of
+   --  Request_Method.
 
    function Protocol     (D : Data) return Protocol_State with Inline;
    --  Get the current state of the protocol
@@ -88,6 +90,12 @@ package AWS.Status is
 
    function URI          (D : Data) return URL.Object with Inline;
    --  As above but return an URL object
+
+   function Encoded_Path (D : Data) return String with Inline;
+   --  Returns the path of the requested resource as sent by the client, that
+   --  is with the percent-encoded characters and without the query part. This
+   --  is to be used to get the segments of the path as they must be separated
+   --  before being decoded, see AWS.URL.Decode_Path.
 
    function URL          (D : Data) return String with Inline;
    --  Returns the requested URL
@@ -384,6 +392,7 @@ private
       Method_String     : Unbounded_String;
       HTTP_Version      : Unbounded_String;
       URI               : aliased AWS.URL.Object;
+      Encoded_Path      : Unbounded_String;
       Calendar_Time     : Ada.Calendar.Time     := GNAT.Calendar.No_Time;
       Monotonic_Time    : Real_Time.Time        := Real_Time.Time_First;
       Binary_Data       : Memory_Stream_Access;

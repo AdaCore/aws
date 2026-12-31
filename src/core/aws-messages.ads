@@ -54,6 +54,9 @@ package AWS.Messages is
    Connect_Token : constant String := "CONNECT";
    --  Sorted like in RFC 2616 Method definition
 
+   Patch_Token   : constant String := "PATCH";
+   --  See RFC 5789
+
    ------------------------
    -- HTTP header tokens --
    ------------------------

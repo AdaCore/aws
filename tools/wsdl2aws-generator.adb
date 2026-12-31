@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2003-2025, AdaCore                     --
+--                     Copyright (C) 2003-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -78,6 +78,7 @@ package body WSDL2AWS.Generator is
 
    Template_Stub_Types_Ads : constant String := "s-stub-types.tads";
    Template_Main_Adb       : constant String := "s-main.tadb";
+   Template_REST_Main_Adb  : constant String := "s-rest-main.tadb";
    Template_Root_Ads       : constant String := "s-root.tads";
    Template_NS_Pkg_Ads     : constant String := "s-name-space-pkg.tads";
 
@@ -305,6 +306,33 @@ package body WSDL2AWS.Generator is
       O.Ada_Style := True;
    end Ada_Style;
 
+   ---------------
+   -- Add_Check --
+   ---------------
+
+   procedure Add_Check (O : in out Object; Condition, Message : String) is
+   begin
+      O.Check_Conds := O.Check_Conds & Condition;
+      O.Check_Texts := O.Check_Texts & Message;
+   end Add_Check;
+
+   ------------------
+   -- Add_Location --
+   ------------------
+
+   procedure Add_Location (O : in out Object; Location : Parameter_Location)
+   is
+   begin
+      O.Locations := O.Locations & Location'Image;
+
+      if Location in In_Body | In_Content then
+         O.Has_Body    := True;
+         O.Has_Content := Location = In_Content;
+      else
+         O.Has_URL := True;
+      end if;
+   end Add_Location;
+
    --------------
    -- Add_TagV --
    --------------
@@ -514,6 +542,13 @@ package body WSDL2AWS.Generator is
       Ada_Name : constant String := Ada_Format (Name);
 
    begin
+      if O.REST
+        and then not Filename
+        and then Strings.Fixed.Index (Name, ".") = 0
+      then
+         return To_Identifier (Name);
+      end if;
+
       if SOAP.Utils.Is_Ada_Reserved_Word (Name) then
          return "v_" & Ada_Name;
       else
@@ -555,6 +590,8 @@ package body WSDL2AWS.Generator is
         & Templates.Assoc ("SOAP_VERSION", SOAP.Version)
         & Templates.Assoc ("OPTIONS", To_String (O.Options))
         & Templates.Assoc ("WSDL2AWS_VERSION", WSDL2AWS.Version)
+        & Templates.Assoc ("GENERATOR", O.Generator)
+        & Templates.Assoc ("TOOL_NAME", O.Tool_Name)
         & Templates.Assoc
             ("HTTP_VERSION", HTTP_Protocol'Image (O.HTTP_Version))
         & Templates.Assoc ("HTTP_PROXY", O.Proxy)
@@ -990,6 +1027,7 @@ package body WSDL2AWS.Generator is
          P_Decl           : Templates.Tag;
          P_Choice_Decl    : Templates.Tag;
          P_Is_Ref         : Templates.Tag;
+         P_Is_Set         : Templates.Tag;
          P_Name           : Templates.Tag;
          P_Kind           : Templates.Tag;
          P_Is_Att         : Templates.Tag;
@@ -1069,12 +1107,14 @@ package body WSDL2AWS.Generator is
                P_Root_Type, P_Root_Type_Kind,
                P_Type_Name, P_Type_Kind, P_Ada_Type, P_Q_Name,
                P_NS_Name, P_NS_Value, P_Elt_NS_Name, P_Elt_NS_Value);
+            P_Is_Set := @ & N.Is_Set;
             N := N.Next;
          end loop;
 
          Add_TagV (O.Stub_B_Trans, "IP_DECL_NAME", P_Decl);
          Add_TagV (O.Stub_B_Trans, "IP_NAME", P_Name);
          Add_TagV (O.Stub_B_Trans, "IP_KIND", P_Kind);
+         Add_TagV (O.Stub_B_Trans, "IP_IS_SET", P_Is_Set);
          Add_TagV (O.Stub_B_Trans, "IP_IS_ATTRIBUTE", P_Is_Att);
          Add_TagV (O.Stub_B_Trans, "IP_MIN", P_Min);
          Add_TagV (O.Stub_B_Trans, "IP_MAX", P_Max);
@@ -1096,6 +1136,7 @@ package body WSDL2AWS.Generator is
          Add_TagV (O.Skel_B_Trans, "IP_IS_REF", P_Is_Ref);
          Add_TagV (O.Skel_B_Trans, "IP_NAME", P_Name);
          Add_TagV (O.Skel_B_Trans, "IP_KIND", P_Kind);
+         Add_TagV (O.Skel_B_Trans, "IP_IS_SET", P_Is_Set);
          Add_TagV (O.Skel_B_Trans, "IP_IS_ATTRIBUTE", P_Is_Att);
          Add_TagV (O.Skel_B_Trans, "IP_MIN", P_Min);
          Add_TagV (O.Skel_B_Trans, "IP_MAX", P_Max);
@@ -1132,6 +1173,7 @@ package body WSDL2AWS.Generator is
          P_Decl           : Templates.Tag;
          P_Choice_Decl    : Templates.Tag;
          P_Is_Ref         : Templates.Tag;
+         P_Is_Set         : Templates.Tag;
          P_Name           : Templates.Tag;
          P_Kind           : Templates.Tag;
          P_Is_Att         : Templates.Tag;
@@ -1240,11 +1282,13 @@ package body WSDL2AWS.Generator is
                P_Type, P_Base_Type, P_Root_Type, P_Root_Type_Kind,
                P_Type_Name, P_Type_Kind, P_Ada_Type, P_Q_Name,
                P_NS_Name, P_NS_Value, P_Elt_NS_Name, P_Elt_NS_Value);
+            P_Is_Set := @ & Output.Is_Set;
          end if;
 
          Add_TagV (O.Skel_B_Trans, "OP_DECL_NAME", P_Decl);
          Add_TagV (O.Skel_B_Trans, "OP_NAME", P_Name);
          Add_TagV (O.Skel_B_Trans, "OP_KIND", P_Kind);
+         Add_TagV (O.Skel_B_Trans, "OP_IS_SET", P_Is_Set);
          Add_TagV (O.Skel_B_Trans, "OP_IS_ATTRIBUTE", P_Is_Att);
          Add_TagV (O.Skel_B_Trans, "OP_MIN", P_Min);
          Add_TagV (O.Skel_B_Trans, "OP_MAX", P_Max);
@@ -1266,6 +1310,7 @@ package body WSDL2AWS.Generator is
          Add_TagV (O.Stub_B_Trans, "OP_IS_REF", P_Is_Ref);
          Add_TagV (O.Stub_B_Trans, "OP_NAME", P_Name);
          Add_TagV (O.Stub_B_Trans, "OP_KIND", P_Kind);
+         Add_TagV (O.Stub_B_Trans, "OP_IS_SET", P_Is_Set);
          Add_TagV (O.Stub_B_Trans, "OP_IS_ATTRIBUTE", P_Is_Att);
          Add_TagV (O.Stub_B_Trans, "OP_MIN", P_Min);
          Add_TagV (O.Stub_B_Trans, "OP_MAX", P_Max);
@@ -1314,6 +1359,19 @@ package body WSDL2AWS.Generator is
                                then ""
                                else '.' & E_Name);
          begin
+            if O.REST and then P.Min = 0 and then P.Max = 1 then
+               --  An optional value, there is no array in the JSON document
+
+               if P.P = null then
+                  Output_Schema_Definition
+                    (O, Name & "@is_a", WSDL.Types.Name (P.E_Typ, True));
+               else
+                  Generate_Wrapper (Name, P.P);
+               end if;
+
+               return;
+            end if;
+
             if E_Name = "" then
                --  This is a set and not an array, inside we have a record
 
@@ -3061,6 +3119,18 @@ package body WSDL2AWS.Generator is
       O.Quiet := True;
    end Quiet;
 
+   ----------
+   -- REST --
+   ----------
+
+   procedure REST (O : in out Object; Tool_Name, Version : String) is
+   begin
+      O.REST      := True;
+      O.Tool_Name := To_Unbounded_String (Tool_Name);
+      O.Generator :=
+        To_Unbounded_String (Tool_Name & " REST Generator v" & Version);
+   end REST;
+
    -----------------
    -- Result_Type --
    -----------------
@@ -3084,6 +3154,16 @@ package body WSDL2AWS.Generator is
       end if;
    end Result_Type;
 
+   --------------------
+   -- Set_Media_Type --
+   --------------------
+
+   procedure Set_Media_Type (O : in out Object; Request, Response : String) is
+   begin
+      O.Request_Type := To_Unbounded_String (Request);
+      O.Reply_Type   := To_Unbounded_String (Response);
+   end Set_Media_Type;
+
    ----------------
    -- Set_Prefix --
    ----------------
@@ -3104,6 +3184,32 @@ package body WSDL2AWS.Generator is
       O.P_User := To_Unbounded_String (User);
       O.P_Pwd  := To_Unbounded_String (Password);
    end Set_Proxy;
+
+   ---------------
+   -- Set_Route --
+   ---------------
+
+   procedure Set_Route (O : in out Object; Method, Path : String) is
+   begin
+      O.Method := To_Unbounded_String (Method);
+      O.Path   := To_Unbounded_String (Path);
+
+      Templates.Clear (O.Check_Conds);
+      Templates.Clear (O.Check_Texts);
+      Templates.Clear (O.Locations);
+      O.Has_Body    := False;
+      O.Has_Content := False;
+      O.Has_URL     := False;
+   end Set_Route;
+
+   ----------------
+   -- Set_Status --
+   ----------------
+
+   procedure Set_Status (O : in out Object; Status : String) is
+   begin
+      O.Status := To_Unbounded_String (Status);
+   end Set_Status;
 
    ------------------
    -- Set_Timeouts --
@@ -3167,7 +3273,10 @@ package body WSDL2AWS.Generator is
            & Templates.Assoc ("SOAP_SERVICE", U_Name)
            & Templates.Assoc ("UNIT_NAME", To_Unit_Name (Filename));
 
-         Generate (O, L_Filename & ".adb", Template_Main_Adb, T);
+         Generate
+           (O, L_Filename & ".adb",
+            (if O.REST then Template_REST_Main_Adb else Template_Main_Adb),
+            T);
       end Generate_Main;
 
       -------------------
@@ -3388,6 +3497,58 @@ package body WSDL2AWS.Generator is
    ----------
 
    package body Stub is separate;
+
+   -------------------
+   -- To_Identifier --
+   -------------------
+
+   function To_Identifier (Name : String) return String is
+
+      function Is_Valid (C : Character) return Boolean is
+        (C in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9');
+
+      Result : Unbounded_String;
+   begin
+      --  The sign is significant for names like +1 and -1
+
+      if Name'Length > 1
+        and then Name (Name'First) in '+' | '-'
+        and then Name (Name'First + 1) in '0' .. '9'
+      then
+         Append
+           (Result, (if Name (Name'First) = '+' then "plus_" else "minus_"));
+      end if;
+
+      for C of Name loop
+         if Is_Valid (C) then
+            Append (Result, C);
+
+         elsif Result /= Null_Unbounded_String
+           and then Element (Result, Length (Result)) /= '_'
+         then
+            Append (Result, '_');
+         end if;
+      end loop;
+
+      if Result /= Null_Unbounded_String
+        and then Element (Result, Length (Result)) = '_'
+      then
+         Head (Result, Length (Result) - 1);
+      end if;
+
+      if Result = Null_Unbounded_String then
+         return "empty";
+
+      elsif Element (Result, 1) in '0' .. '9' then
+         return "n" & To_String (Result);
+
+      elsif SOAP.Utils.Is_Ada_Reserved_Word (To_String (Result)) then
+         return "v_" & To_String (Result);
+
+      else
+         return To_String (Result);
+      end if;
+   end To_Identifier;
 
    ------------------
    -- To_Unit_Name --

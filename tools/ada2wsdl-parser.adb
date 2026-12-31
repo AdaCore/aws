@@ -36,8 +36,9 @@ with GPR2.Project.Tree;
 with AWS.Utils;
 with SOAP.Name_Space;
 with SOAP.Types;
+with SOAP.WSDL;
 
-with Ada2WSDL.Generator;
+with Ada2WSDL.Definitions;
 with Ada2WSDL.Options;
 
 package body Ada2WSDL.Parser is
@@ -86,7 +87,8 @@ package body Ada2WSDL.Parser is
    function Get_Vector_Type
      (Node : Type_Decl) return Base_Type_Decl;
    --  Returns the Element_Type of an instanciation of a Containers.Vectors
-   --  This is very dependant on the Ada.Containers.Vector implementation.
+   --  This is very dependant on the Ada.Containers.Vector implementation. If
+   --  this is a subtype its root type is returned.
 
    function Name_Space (Node : Ada_Node'Class) return String;
    --  Returns the name space for element Node. Name space is defined as
@@ -138,7 +140,7 @@ package body Ada2WSDL.Parser is
      (Node : Ada_Node;
       Name : String;
       Decl : Ada_Node'Class;
-      Base : Boolean) return Generator.Type_Data;
+      Base : Boolean) return Definitions.Type_Data;
    --  Get the type data for the given Node. Decl is the point of declaration
    --  for the type/object and so used to get the name space. If Base is set
    --  to True we resolve all the derived/subtype definition to get information
@@ -146,16 +148,19 @@ package body Ada2WSDL.Parser is
 
    function Type_Definition
      (Node : Type_Decl'Class;
-      Base : Boolean) return Generator.Type_Data;
+      Base : Boolean) return Definitions.Type_Data;
    --  Likewise for a type-decl
 
    function Type_Definition
      (Node : Type_Expr'Class;
-      Base : Boolean) return Generator.Type_Data;
+      Base : Boolean) return Definitions.Type_Data;
    --  Likewise for a type-expr
 
    procedure Analyze_Type (Node : Ada_Node'Class);
    --  Analyze a type declaration (array, derived, etc.)
+
+   procedure Analyze_Package_Instantiation (Node : Ada_Node'Class);
+   --  Analyze a package instantiation, nothing is done if this is not a vector
 
    procedure Analyze_Subtype (Node : Subtype_Decl'Class);
    --  Analyze a subtype declaration
@@ -168,7 +173,7 @@ package body Ada2WSDL.Parser is
    --  Analyze an array type declaration
 
    function Analyze_Array_Component
-     (Node : Component_Def'Class) return Generator.Type_Data;
+     (Node : Component_Def'Class) return Definitions.Type_Data;
    --  Analyze an array component
 
    procedure Array_Type_Suffix
@@ -462,10 +467,10 @@ package body Ada2WSDL.Parser is
       Array_Type_Suffix (Lower, Upper, Type_Suffix, Array_Len);
 
       declare
-         E_Type : constant Generator.Type_Data :=
+         E_Type : constant Definitions.Type_Data :=
                     Analyze_Array_Component (Components);
       begin
-         Generator.Start_Array
+         Definitions.Start_Array
            (Name_Space (Decl), T_Name,
             To_String (E_Type.NS),
             To_String (E_Type.Name),
@@ -478,16 +483,16 @@ package body Ada2WSDL.Parser is
    -----------------------------
 
    function Analyze_Array_Component
-     (Node : Component_Def'Class) return Generator.Type_Data
+     (Node : Component_Def'Class) return Definitions.Type_Data
    is
       C_Type : constant Base_Type_Decl :=
                  Node.F_Type_Expr.P_Designated_Type_Decl;
       C_Name : constant String := Img (C_Type.F_Name);
-      E_Type : constant Generator.Type_Data :=
+      E_Type : constant Definitions.Type_Data :=
                  Type_Definition (C_Type.As_Ada_Node, C_Name, C_Type, False);
       T_Decl : constant Base_Type_Decl :=
                  (if C_Type.Kind = Ada_Subtype_Decl
-                  then C_Type.As_Subtype_Decl.F_Subtype.P_Designated_Type_Decl
+                  then Get_Root_Type (C_Type.As_Subtype_Decl)
                   else C_Type.As_Base_Type_Decl);
 
    begin
@@ -495,6 +500,183 @@ package body Ada2WSDL.Parser is
 
       return E_Type;
    end Analyze_Array_Component;
+
+   -----------------------------------
+   -- Analyze_Package_Instantiation --
+   -----------------------------------
+
+   procedure Analyze_Package_Instantiation (Node : Ada_Node'Class) is
+
+      function Predefined_Type (Decl : Base_Type_Decl) return String;
+      --  Returns the WSDL name of the type for a date or time declared in
+      --  Ada.Calendar or SOAP.Types, or for an enumeration if described as a
+      --  string, and the empty string otherwise.
+
+      function Item_Type (E : Expr) return Base_Type_Decl;
+      --  Return the type of the items given by E. This is the root type
+      --  if E is a subtype which cannot be referenced in the WSDL: the
+      --  subtype of a record or of an enumeration, or a subtype declared
+      --  in another package.
+
+      function Is_External (Decl : Base_Type_Decl) return Boolean is
+        (not Is_Standard (Decl)
+         and then Unit_Name (Decl) /= Unit_Name (Node));
+      --  True if Decl is a type of the user or of a library which is not
+      --  declared in the same unit as the vector.
+
+      function Is_WSDL_Type (Name : String) return Boolean;
+      --  True if there is a predefined type for Name in WSDL
+
+      function T_Decl (E : Expr) return Ada_Node'Class;
+      --  Return the type declaration to use for the name-space
+
+      function T_Name (E : Expr) return Ada_Node'Class;
+      --  Return the type name
+
+      ------------------
+      -- Is_WSDL_Type --
+      ------------------
+
+      function Is_WSDL_Type (Name : String) return Boolean is
+         P        : SOAP.WSDL.Parameter_Type;
+         Standard : Boolean;
+      begin
+         SOAP.WSDL.From_Ada (Name, P, Standard);
+         return Standard;
+      end Is_WSDL_Type;
+
+      ---------------
+      -- Item_Type --
+      ---------------
+
+      function Item_Type (E : Expr) return Base_Type_Decl is
+         Decl : constant Base_Type_Decl :=
+                  E.As_Name.P_Name_Designated_Type;
+      begin
+         if Decl.Kind = Ada_Subtype_Decl then
+            declare
+               Root : constant Base_Type_Decl :=
+                        Get_Root_Type (Decl.As_Subtype_Decl);
+            begin
+               if E.Kind = Ada_Dotted_Name
+                 or else Is_External (Decl)
+                 or else Root.As_Type_Decl.F_Type_Def.Kind
+                           in Ada_Record_Type_Def | Ada_Enum_Type_Def
+               then
+                  return Root;
+               end if;
+            end;
+         end if;
+
+         return Decl;
+      end Item_Type;
+
+      ---------------------
+      -- Predefined_Type --
+      ---------------------
+
+      function Predefined_Type (Decl : Base_Type_Decl) return String is
+         Unit : constant String :=
+                  Characters.Handling.To_Lower (Unit_Name (Decl));
+         Name : constant String := Img (Decl.F_Name, Lower_Case => True);
+      begin
+         if Unit = "ada.calendar" and then Name = "time" then
+            return "datetime";
+         elsif Unit = "soap.types" and then Name = "local_date" then
+            return "date";
+         elsif Unit = "soap.types" and then Name = "local_time" then
+            return "time";
+         elsif Options.Enum_To_String
+           and then not Is_Standard (Decl)
+           and then Decl.Kind in Ada_Type_Decl
+           and then Decl.As_Type_Decl.F_Type_Def.Kind = Ada_Enum_Type_Def
+         then
+            return "string";
+         else
+            return "";
+         end if;
+      end Predefined_Type;
+
+      ------------
+      -- T_Decl --
+      ------------
+
+      function T_Decl (E : Expr) return Ada_Node'Class is
+         Decl : constant Base_Type_Decl := Item_Type (E);
+      begin
+         if E.Kind = Ada_Dotted_Name
+           or else Decl /= E.As_Name.P_Name_Designated_Type
+           or else (Is_External (Decl)
+                    and then not Is_WSDL_Type (Img (Decl.F_Name)))
+         then
+            return Decl;
+         else
+            return E;
+         end if;
+      end T_Decl;
+
+      ------------
+      -- T_Name --
+      ------------
+
+      function T_Name (E : Expr) return Ada_Node'Class is
+         Decl : constant Base_Type_Decl := Item_Type (E);
+      begin
+         if E.Kind = Ada_Dotted_Name
+           or else Decl /= E.As_Name.P_Name_Designated_Type
+         then
+            return Decl.F_Name;
+         else
+            return E.As_Identifier;
+         end if;
+      end T_Name;
+
+      G_Pck  : constant Generic_Package_Instantiation :=
+                 Node.As_Generic_Package_Instantiation;
+      G_Name : constant String :=
+                 Img (G_Pck.F_Generic_Pkg_Name, Lower_Case => True);
+   begin
+      if G_Name = "ada.containers.vectors" then
+         --  This is the instance of a standard vector container. The
+         --  name of the package is the name of the array type in WSDL
+         --  and the second parameter the array items' type.
+
+         declare
+            Params : constant Assoc_List := G_Pck.F_Params;
+         begin
+            if Params.Children_Count = 2 then
+               declare
+                  P : constant array (1 .. 2) of Param_Assoc :=
+                        [Params.List_Child (1).As_Param_Assoc,
+                         Params.List_Child (2).As_Param_Assoc];
+                  E : constant Expr := P (2).F_R_Expr;
+                  D : constant Base_Type_Decl := Item_Type (E);
+
+                  Predefined : constant String := Predefined_Type (D);
+               begin
+                  --  The type must also be described if it is not declared
+                  --  in the main unit.
+
+                  if Predefined = ""
+                    and then not Is_Standard (D)
+                    and then not Is_WSDL_Type (Img (D.F_Name))
+                  then
+                     Append_Deferred (D);
+                  end if;
+
+                  Definitions.Start_Array
+                    (NS             => Name_Space (Node),
+                     Name           => Img (G_Pck.F_Name),
+                     Component_NS   => Name_Space (T_Decl (E)),
+                     Component_Type => (if Predefined = ""
+                                        then Img (T_Name (E))
+                                        else Predefined),
+                     Length         => 0);
+               end;
+            end if;
+         end;
+      end if;
+   end Analyze_Package_Instantiation;
 
    ---------------------
    -- Analyze_Subtype --
@@ -512,7 +694,7 @@ package body Ada2WSDL.Parser is
       Type_Suffix  : Unbounded_String;
       Array_Len    : Natural;
    begin
-      if not Generator.Type_Exists (NS, T_Name) then
+      if not Definitions.Type_Exists (NS, T_Name) then
          if T_Def.Kind = Ada_Array_Type_Def then
             Get_Range (Node, Lower, Upper);
             Array_Type_Suffix (Lower, Upper, Type_Suffix, Array_Len);
@@ -522,10 +704,10 @@ package body Ada2WSDL.Parser is
                               T_Def.As_Array_Type_Def;
                Components : constant Component_Def :=
                               A_Def.F_Component_Type;
-               E_Type     : constant Generator.Type_Data :=
+               E_Type     : constant Definitions.Type_Data :=
                               Analyze_Array_Component (Components);
             begin
-               Generator.Start_Array
+               Definitions.Start_Array
                  (Name_Space (T_Decl), T_Name,
                   To_String (E_Type.NS),
                   To_String (E_Type.Name),
@@ -533,7 +715,7 @@ package body Ada2WSDL.Parser is
             end;
 
          else
-            Generator.Register_Derived
+            Definitions.Register_Derived
               (Name_Space (Node), T_Name,
                Type_Definition (T_Decl.As_Type_Decl, Base => True));
          end if;
@@ -556,7 +738,7 @@ package body Ada2WSDL.Parser is
 
       Deferred_U_Arrays : array (1 .. 100) of U_Array_Def;
       U_Array_Index     : Natural := 0;
-      Def               : Generator.Type_Data;
+      Def               : Definitions.Type_Data;
 
       procedure Analyze_Derived (Node : Derived_Type_Def'Class);
       --  Analyze a derived type definition
@@ -612,7 +794,7 @@ package body Ada2WSDL.Parser is
                end if;
 
                if B_Name = "String" then
-                  Generator.Register_Derived
+                  Definitions.Register_Derived
                     (NS, T_Name,
                      (To_Unbounded_String
                           (SOAP.Name_Space.Value
@@ -629,14 +811,14 @@ package body Ada2WSDL.Parser is
                   --  will register a derived type.
 
                   if Array_Len /= 0 then
-                     if not Generator.Type_Exists
+                     if not Definitions.Type_Exists
                        (Name_Space (Components), T_Name)
                      then
                         declare
-                           E_Type : constant Generator.Type_Data :=
+                           E_Type : constant Definitions.Type_Data :=
                                       Analyze_Array_Component (Components);
                         begin
-                           Generator.Start_Array
+                           Definitions.Start_Array
                              (Name_Space (Components), T_Name,
                               To_String (E_Type.NS),
                               To_String (E_Type.Name),
@@ -650,10 +832,10 @@ package body Ada2WSDL.Parser is
             end;
          end if;
 
-         if not Generator.Type_Exists (NS, T_Name) then
+         if not Definitions.Type_Exists (NS, T_Name) then
             Def := Type_Definition
               (Analyze_Type.Node.As_Type_Decl, Base => True);
-            Generator.Register_Derived (NS, T_Name, Def);
+            Definitions.Register_Derived (NS, T_Name, Def);
          end if;
       end Analyze_Derived;
 
@@ -664,10 +846,10 @@ package body Ada2WSDL.Parser is
       procedure Analyze_Enumeration
         (Node : Enum_Type_Def'Class) is
       begin
-         Generator.Start_Enumeration (NS, T_Name);
+         Definitions.Start_Enumeration (NS, T_Name);
 
          for Literal of Node.F_Enum_Literals loop
-            Generator.New_Literal (Img (Literal));
+            Definitions.New_Literal (Img (Literal));
          end loop;
       end Analyze_Enumeration;
 
@@ -680,7 +862,7 @@ package body Ada2WSDL.Parser is
       begin
          if not Is_Standard (Node) then
             Def := Type_Definition (T_Decl.As_Type_Decl, Base => True);
-            Generator.Register_Type (NS, T_Name, Def);
+            Definitions.Register_Type (NS, T_Name, Def);
          end if;
       end Analyze_Numeric;
 
@@ -727,7 +909,7 @@ package body Ada2WSDL.Parser is
                                             .F_Type_Def.As_Array_Type_Def;
                   Components          : constant Component_Def :=
                                           A_Def.F_Component_Type;
-                  E_Type              : constant Generator.Type_Data :=
+                  E_Type              : constant Definitions.Type_Data :=
                                           Analyze_Array_Component (Components);
                   Lower, Upper        : Internal_Integer;
                   Type_Suffix         : Unbounded_String;
@@ -784,7 +966,7 @@ package body Ada2WSDL.Parser is
                declare
                   V_Type : constant Base_Type_Decl :=
                              Get_Vector_Type (F_Decl.As_Type_Decl);
-                  E_Type : constant Generator.Type_Data :=
+                  E_Type : constant Definitions.Type_Data :=
                              Type_Definition
                                (V_Type.As_Type_Decl,
                                 Base => False);
@@ -810,7 +992,8 @@ package body Ada2WSDL.Parser is
                   --  Set array's type name
 
                   Deferred_U_Arrays (U_Array_Index).Name :=
-                    To_Unbounded_String (Img (A_Inst));
+                    To_Unbounded_String
+                      (Img (A_Inst.P_Referenced_Decl.P_Defining_Name));
 
                   Deferred_U_Arrays (U_Array_Index).Length := 0;
 
@@ -851,7 +1034,7 @@ package body Ada2WSDL.Parser is
             end if;
 
             for C_Name of Node.F_Ids loop
-               Generator.New_Component
+               Definitions.New_Component
                  (NS        => Name_Space (if V_NS /= No_Ada_Node
                                            then V_NS
                                            else F_Decl),
@@ -861,7 +1044,7 @@ package body Ada2WSDL.Parser is
          end Analyze_Field;
 
       begin
-         Generator.Start_Record (NS, T_Name);
+         Definitions.Start_Record (NS, T_Name);
 
          for Field of Node.F_Record_Def.F_Components.F_Components loop
             Analyze_Field (Field.As_Component_Decl);
@@ -870,7 +1053,7 @@ package body Ada2WSDL.Parser is
          --  Create now all deferred arrays
 
          for K in 1 .. U_Array_Index loop
-            Generator.Start_Array
+            Definitions.Start_Array
               (To_String (Deferred_U_Arrays (K).NS),
                To_String (Deferred_U_Arrays (K).Name),
                To_String (Deferred_U_Arrays (K).Comp_NS),
@@ -889,7 +1072,7 @@ package body Ada2WSDL.Parser is
       end Analyze_Subtype;
 
    begin
-      if not Generator.Type_Exists (NS, T_Name) then
+      if not Definitions.Type_Exists (NS, T_Name) then
          case Node.Kind is
             when Ada_Subtype_Indication =>
                Analyze_Subtype (Node.As_Subtype_Indication);
@@ -1251,7 +1434,9 @@ package body Ada2WSDL.Parser is
       --  The actual array's element type
    begin
       --  Get the type for this access type
-      return El_Dcl;
+      return (if El_Dcl.Kind = Ada_Subtype_Decl
+              then Get_Root_Type (El_Dcl.As_Subtype_Decl)
+              else El_Dcl);
    end Get_Vector_Type;
 
    ----------------
@@ -1332,9 +1517,6 @@ package body Ada2WSDL.Parser is
          procedure Analyze_Routine (Node : Ada_Node'Class);
          --  A procedure or function declaration, analyse the parameters
 
-         procedure Analyze_Package_Instantiation (Node : Ada_Node'Class);
-         --  Analyze a package instantiation in the spec
-
          ---------------------
          -- Analyze_Package --
          ---------------------
@@ -1350,76 +1532,6 @@ package body Ada2WSDL.Parser is
             end if;
          end Analyze_Package;
 
-         -----------------------------------
-         -- Analyze_Package_Instantiation --
-         -----------------------------------
-
-         procedure Analyze_Package_Instantiation (Node : Ada_Node'Class) is
-
-            function T_Decl (E : Expr) return Ada_Node'Class;
-            --  Return the type declaration to use for the name-space
-
-            function T_Name (E : Expr) return Ada_Node'Class;
-            --  Return the type name
-
-            ------------
-            -- T_Decl --
-            ------------
-
-            function T_Decl (E : Expr) return Ada_Node'Class is
-            begin
-               if E.Kind = Ada_Dotted_Name then
-                  return E.As_Dotted_Name.P_Name_Designated_Type;
-               else
-                  return E;
-               end if;
-            end T_Decl;
-
-            ------------
-            -- T_Name --
-            ------------
-
-            function T_Name (E : Expr) return Ada_Node'Class is
-            begin
-               if E.Kind = Ada_Dotted_Name then
-                  return E.As_Dotted_Name.P_Name_Designated_Type.F_Name;
-               else
-                  return E.As_Identifier;
-               end if;
-            end T_Name;
-
-            G_Pck  : constant Generic_Package_Instantiation :=
-                       Node.As_Generic_Package_Instantiation;
-            G_Name : constant String :=
-                       Img (G_Pck.F_Generic_Pkg_Name, Lower_Case => True);
-         begin
-            if G_Name = "ada.containers.vectors" then
-               --  This is the instance of a standard vector container. The
-               --  name of the package is the name of the array type in WSDL
-               --  and the second parameter the array items' type.
-
-               declare
-                  Params : constant Assoc_List := G_Pck.F_Params;
-               begin
-                  if Params.Children_Count = 2 then
-                     declare
-                        P : constant array (1 .. 2) of Param_Assoc :=
-                              [Params.List_Child (1).As_Param_Assoc,
-                               Params.List_Child (2).As_Param_Assoc];
-                        E : constant Expr := P (2).F_R_Expr;
-                     begin
-                        Generator.Start_Array
-                          (NS             => Name_Space (Node),
-                           Name           => Img (G_Pck.F_Name),
-                           Component_NS   => Name_Space (T_Decl (E)),
-                           Component_Type => Img (T_Name (E)),
-                           Length         => 0);
-                     end;
-                  end if;
-               end;
-            end if;
-         end Analyze_Package_Instantiation;
-
          ---------------------
          -- Analyze_Routine --
          ---------------------
@@ -1427,6 +1539,18 @@ package body Ada2WSDL.Parser is
          procedure Analyze_Routine (Node : Ada_Node'Class) is
 
             procedure Analyze_Profile (Node : Subp_Spec'Class);
+
+            function Documentation return String;
+            --  Returns the comment of the routine, UTF-8 encoded
+
+            function Route return String;
+            --  Returns the string of the aspect:
+            --
+            --     Annotate => (AWS, REST, "...")
+            --
+            --  The empty string is returned if there is no such aspect, and
+            --  its text if it has not this form as this is not an error for
+            --  the tools which are not using the route.
 
             ---------------------
             -- Analyze_Profile --
@@ -1452,10 +1576,10 @@ package body Ada2WSDL.Parser is
 
                      for Name of P_Names loop
                         declare
-                           Def : constant Generator.Type_Data :=
+                           Def : constant Definitions.Type_Data :=
                                    Type_Definition (P_Type, Base => False);
                         begin
-                           Generator.New_Formal
+                           Definitions.New_Formal
                              (NS       => To_String (Def.NS),
                               Var_Name => Img (Name),
                               Var_Type => To_String (Def.Name));
@@ -1469,14 +1593,78 @@ package body Ada2WSDL.Parser is
                      R_Name    : constant String :=
                                    Img (Node.F_Subp_Name);
                      P_Returns : constant Type_Expr := Node.P_Returns;
-                     Def       : constant Generator.Type_Data :=
+                     Def       : constant Definitions.Type_Data :=
                                    Type_Definition (P_Returns, Base => False);
                   begin
-                     Generator.Return_Type
+                     Definitions.Return_Type
                        (To_String (Def.NS), To_String (Def.Name), R_Name);
                   end;
                end if;
             end Analyze_Profile;
+
+            -------------------
+            -- Documentation --
+            -------------------
+
+            function Documentation return String is
+            begin
+               return Langkit_Support.Text.To_UTF8
+                 (Node.P_Parent_Basic_Decl.P_Doc);
+            exception
+               when Langkit_Support.Errors.Property_Error =>
+                  --  The comment is not properly formatted, ignore it
+                  return "";
+            end Documentation;
+
+            -----------
+            -- Route --
+            -----------
+
+            function Route return String is
+
+               function Is_Name (E : Expr'Class; Name : String) return Boolean
+               is (E.Kind = Ada_Identifier
+                   and then Img (E, Lower_Case => True) = Name);
+
+               Aspects : constant Aspect_Spec :=
+                           Node.P_Parent_Basic_Decl.F_Aspects;
+            begin
+               if Aspects.Is_Null then
+                  return "";
+               end if;
+
+               for A of Aspects.F_Aspect_Assocs loop
+                  if Img (A.F_Id, Lower_Case => True) = "annotate"
+                    and then not A.F_Expr.Is_Null
+                    and then A.F_Expr.Kind = Ada_Aggregate
+                  then
+                     declare
+                        Args : constant Assoc_List :=
+                                 A.F_Expr.As_Aggregate.F_Assocs;
+
+                        function Arg (K : Positive) return Expr is
+                          (Args.List_Child (K).As_Aggregate_Assoc.F_R_Expr);
+
+                     begin
+                        if Args.Children_Count >= 2
+                          and then Is_Name (Arg (1), "aws")
+                          and then Is_Name (Arg (2), "rest")
+                        then
+                           return
+                             (if Args.Children_Count = 3
+                                and then Arg (3).Kind = Ada_String_Literal
+                                and then Arg (3).Text'Length > 2
+                              then Langkit_Support.Text.To_UTF8
+                                     (Arg (3).As_String_Literal
+                                        .P_Denoted_Value)
+                              else Img (A.F_Expr));
+                        end if;
+                     end;
+                  end if;
+               end loop;
+
+               return "";
+            end Route;
 
             Self         : constant Subp_Spec := As_Subp_Spec (Node);
             Routine_Kind : constant Ada_Node_Kind_Type :=
@@ -1484,12 +1672,15 @@ package body Ada2WSDL.Parser is
 
          begin
             begin
-               Generator.Start_Routine
+               Definitions.Start_Routine
                  (Name_Space (Node),
                   Img (Self.F_Subp_Name),
                   (if Routine_Kind = Ada_Subp_Kind_Function
                    then "function "
-                   else "procedure"));
+                   else "procedure"),
+                  Documentation,
+                  Route    => Route,
+                  Location => Location (Node));
             exception
                when E : Spec_Error =>
                   Raise_Spec_Error (Node, Exception_Message (E));
@@ -1562,7 +1753,16 @@ package body Ada2WSDL.Parser is
                Prev_Index := Index;
 
                for K in First .. Index loop
-                  Analyze_Type (Deferred_Types (K));
+                  case Deferred_Types (K).Kind is
+                     when Ada_Generic_Package_Instantiation =>
+                        Analyze_Package_Instantiation (Deferred_Types (K));
+
+                     when Ada_Subtype_Decl =>
+                        Analyze_Subtype (Deferred_Types (K).As_Subtype_Decl);
+
+                     when others =>
+                        Analyze_Type (Deferred_Types (K));
+                  end case;
                end loop;
 
                exit when Prev_Index = Index;
@@ -1570,13 +1770,6 @@ package body Ada2WSDL.Parser is
                First := Prev_Index;
             end loop;
          end;
-
-         if not Options.Quiet then
-            Text_IO.New_Line;
-            Text_IO.Put_Line
-              ("WSDL document " & To_String (Options.WSDL_File_Name)
-               & " is created for " & To_String (Options.File_Name) & '.');
-         end if;
       end if;
    end Start;
 
@@ -1588,11 +1781,11 @@ package body Ada2WSDL.Parser is
      (Node : Ada_Node;
       Name : String;
       Decl : Ada_Node'Class;
-      Base : Boolean) return Generator.Type_Data
+      Base : Boolean) return Definitions.Type_Data
    is
 
       function Register_Deferred
-        (Node : Base_Type_Decl'Class) return Generator.Type_Data;
+        (Node : Base_Type_Decl'Class) return Definitions.Type_Data;
       --  Register a deferred type to be generated after first
       --  pass. Returns the name of the type.
 
@@ -1600,21 +1793,21 @@ package body Ada2WSDL.Parser is
         (Node  : Base_Type_Decl'Class;
          First : Internal_Integer := Internal_Integer'Last;
          Last  : Internal_Integer := Internal_Integer'First)
-         return Generator.Type_Data;
+         return Definitions.Type_Data;
       --  Same as above for integer and optional range
 
       function Register_Deferred_F
         (Node  : Base_Type_Decl'Class;
          First : Long_Float := Long_Float'Last;
          Last  : Long_Float := Long_Float'First)
-         return Generator.Type_Data;
+         return Definitions.Type_Data;
       --  Same as above for float and optional range
 
       function Register_Deferred_D
         (Node  : Base_Type_Decl'Class;
          First : SOAP.Types.Decimal := SOAP.Types.Decimal'Last;
          Last  : SOAP.Types.Decimal := SOAP.Types.Decimal'First)
-         return Generator.Type_Data;
+         return Definitions.Type_Data;
       --  Same as above for decimal and optional range
 
       function Build_Type
@@ -1622,7 +1815,7 @@ package body Ada2WSDL.Parser is
          NS    : String := SOAP.Name_Space.Value (SOAP.Name_Space.XSD);
          First : Internal_Integer := Internal_Integer'Last;
          Last  : Internal_Integer := Internal_Integer'First)
-         return Generator.Type_Data
+         return Definitions.Type_Data
       is (+NS, +Name,
           (if First = Internal_Integer'Last
            then Null_Unbounded_String
@@ -1637,7 +1830,7 @@ package body Ada2WSDL.Parser is
          NS    : String := SOAP.Name_Space.Value (SOAP.Name_Space.XSD);
          First : Long_Float := Long_Float'Last;
          Last  : Long_Float := Long_Float'First)
-         return Generator.Type_Data
+         return Definitions.Type_Data
       is (+NS, +Name,
           (if First = Long_Float'Last
            then Null_Unbounded_String
@@ -1652,7 +1845,7 @@ package body Ada2WSDL.Parser is
          NS    : String := SOAP.Name_Space.Value (SOAP.Name_Space.XSD);
          First : SOAP.Types.Decimal := SOAP.Types.Decimal'Last;
          Last  : SOAP.Types.Decimal := SOAP.Types.Decimal'First)
-         return Generator.Type_Data
+         return Definitions.Type_Data
       is (+NS, +Name,
           (if First = SOAP.Types.Decimal'Last
            then Null_Unbounded_String
@@ -1663,39 +1856,39 @@ package body Ada2WSDL.Parser is
           Null_Unbounded_String);
 
       function Build_Array
-        (Node : Base_Type_Decl) return Generator.Type_Data;
+        (Node : Base_Type_Decl) return Definitions.Type_Data;
       --  Build an array
 
       function Build_Private
-        (Node : Base_Type_Decl) return Generator.Type_Data;
+        (Node : Base_Type_Decl) return Definitions.Type_Data;
       --  Build a private part
 
       function Build_Integer
-        (Node : Base_Type_Decl) return Generator.Type_Data;
+        (Node : Base_Type_Decl) return Definitions.Type_Data;
       --  Build an integer
 
       function Build_Float
-        (Node : Base_Type_Decl) return Generator.Type_Data;
+        (Node : Base_Type_Decl) return Definitions.Type_Data;
       --  Build a floating point
 
       function Build_Enumeration
-        (Node : Base_Type_Decl) return Generator.Type_Data;
+        (Node : Base_Type_Decl) return Definitions.Type_Data;
       --  Build an enumeration
 
       function Build_Fixed_Point
-        (Node : Base_Type_Decl) return Generator.Type_Data;
+        (Node : Base_Type_Decl) return Definitions.Type_Data;
       --  Build a fixed point
 
       function Build_Decimal_Fixed_Point
-        (Node : Base_Type_Decl) return Generator.Type_Data;
+        (Node : Base_Type_Decl) return Definitions.Type_Data;
       --  Build a decimal fixed point
 
       function Build_Modular
-        (Node : Base_Type_Decl) return Generator.Type_Data;
+        (Node : Base_Type_Decl) return Definitions.Type_Data;
       --  Build an unsigned type
 
       function Build_Derived
-        (Node : Base_Type_Decl) return Generator.Type_Data;
+        (Node : Base_Type_Decl) return Definitions.Type_Data;
       --  Build a derived type
 
       -----------------
@@ -1703,7 +1896,7 @@ package body Ada2WSDL.Parser is
       -----------------
 
       function Build_Array
-        (Node : Base_Type_Decl) return Generator.Type_Data
+        (Node : Base_Type_Decl) return Definitions.Type_Data
       is
          T_Name : constant String := Characters.Handling.To_Lower (Name);
       begin
@@ -1742,7 +1935,7 @@ package body Ada2WSDL.Parser is
       -------------------------------
 
       function Build_Decimal_Fixed_Point
-        (Node : Base_Type_Decl) return Generator.Type_Data
+        (Node : Base_Type_Decl) return Definitions.Type_Data
       is
          T_Def    : constant Decimal_Fixed_Point_Def :=
                       Node.As_Type_Decl.F_Type_Def.As_Decimal_Fixed_Point_Def;
@@ -1780,7 +1973,7 @@ package body Ada2WSDL.Parser is
       -------------------
 
       function Build_Derived
-        (Node : Base_Type_Decl) return Generator.Type_Data
+        (Node : Base_Type_Decl) return Definitions.Type_Data
       is
          T_Name : constant String := Characters.Handling.To_Lower (Name);
       begin
@@ -1802,7 +1995,7 @@ package body Ada2WSDL.Parser is
                   P_Type : constant Base_Type_Decl :=
                              Get_Base_Type (T_Def.As_Derived_Type_Def);
                   Name   : constant String := Img (P_Type.F_Name);
-                  Def    : Generator.Type_Data :=
+                  Def    : Definitions.Type_Data :=
                              Type_Definition
                                (P_Type.As_Ada_Node, Name, P_Type, False);
                begin
@@ -1822,7 +2015,7 @@ package body Ada2WSDL.Parser is
       -----------------------
 
       function Build_Enumeration
-        (Node : Base_Type_Decl) return Generator.Type_Data
+        (Node : Base_Type_Decl) return Definitions.Type_Data
       is
          T_Name : constant String := Characters.Handling.To_Lower (Name);
       begin
@@ -1846,7 +2039,7 @@ package body Ada2WSDL.Parser is
       -----------------------
 
       function Build_Fixed_Point
-        (Node : Base_Type_Decl) return Generator.Type_Data
+        (Node : Base_Type_Decl) return Definitions.Type_Data
       is
          T_Def    : constant Ordinary_Fixed_Point_Def :=
                       Node.As_Type_Decl.F_Type_Def.As_Ordinary_Fixed_Point_Def;
@@ -1901,7 +2094,7 @@ package body Ada2WSDL.Parser is
       -----------------
 
       function Build_Float
-        (Node : Base_Type_Decl) return Generator.Type_Data
+        (Node : Base_Type_Decl) return Definitions.Type_Data
       is
          T_Def    : constant Floating_Point_Def :=
                       Node.As_Type_Decl.F_Type_Def.As_Floating_Point_Def;
@@ -1954,7 +2147,7 @@ package body Ada2WSDL.Parser is
       -------------------
 
       function Build_Integer
-        (Node : Base_Type_Decl) return Generator.Type_Data
+        (Node : Base_Type_Decl) return Definitions.Type_Data
       is
          Ilb, Iub : Internal_Integer;
       begin
@@ -2028,7 +2221,7 @@ package body Ada2WSDL.Parser is
       -------------------
 
       function Build_Modular
-        (Node : Base_Type_Decl) return Generator.Type_Data
+        (Node : Base_Type_Decl) return Definitions.Type_Data
       is
          T_Def   : constant Type_Def := Node.As_Type_Decl.F_Type_Def;
          Modulus : constant SOAP.Types.Unsigned_Long :=
@@ -2114,7 +2307,7 @@ package body Ada2WSDL.Parser is
       -------------------
 
       function Build_Private
-        (Node : Base_Type_Decl) return Generator.Type_Data
+        (Node : Base_Type_Decl) return Definitions.Type_Data
       is
          T_Name : constant String := Characters.Handling.To_Lower (Name);
       begin
@@ -2158,9 +2351,14 @@ package body Ada2WSDL.Parser is
                S_Type : constant Libadalang.Analysis.Name :=
                           Decl.As_Subtype_Indication.F_Name
                             .As_Dotted_Name.F_Prefix;
+               Inst   : constant Basic_Decl := S_Type.P_Referenced_Decl;
             begin
+               --  The package can be in another unit
+
+               Append_Deferred (Inst);
+
                return Build_Type
-                 (Img (S_Type), Name_Space (S_Type.P_Referenced_Decl));
+                 (Img (Inst.P_Defining_Name), Name_Space (Inst));
             end;
 
          else
@@ -2174,7 +2372,7 @@ package body Ada2WSDL.Parser is
       -----------------------
 
       function Register_Deferred
-        (Node : Base_Type_Decl'Class) return Generator.Type_Data
+        (Node : Base_Type_Decl'Class) return Definitions.Type_Data
       is
          T_Name : constant String := Img (Node.F_Name);
       begin
@@ -2190,7 +2388,7 @@ package body Ada2WSDL.Parser is
         (Node  : Base_Type_Decl'Class;
          First : SOAP.Types.Decimal := SOAP.Types.Decimal'Last;
          Last  : SOAP.Types.Decimal := SOAP.Types.Decimal'First)
-         return Generator.Type_Data
+         return Definitions.Type_Data
       is
          T_Name : constant String := Img (Node.F_Name);
       begin
@@ -2205,7 +2403,7 @@ package body Ada2WSDL.Parser is
       function Register_Deferred_F
         (Node  : Base_Type_Decl'Class;
          First : Long_Float := Long_Float'Last;
-         Last  : Long_Float := Long_Float'First) return Generator.Type_Data
+         Last  : Long_Float := Long_Float'First) return Definitions.Type_Data
       is
          T_Name : constant String := Img (Node.F_Name);
       begin
@@ -2221,7 +2419,7 @@ package body Ada2WSDL.Parser is
         (Node  : Base_Type_Decl'Class;
          First : Internal_Integer := Internal_Integer'Last;
          Last  : Internal_Integer := Internal_Integer'First)
-         return Generator.Type_Data
+         return Definitions.Type_Data
       is
          T_Name : constant String := Img (Node.F_Name);
       begin
@@ -2231,7 +2429,7 @@ package body Ada2WSDL.Parser is
 
       T_Decl : constant Base_Type_Decl :=
                  (if Node.Kind = Ada_Subtype_Decl
-                  then Node.As_Subtype_Decl.F_Subtype.P_Designated_Type_Decl
+                  then Get_Root_Type (Node.As_Subtype_Decl)
                   else Node.As_Base_Type_Decl);
 
       T_Def : constant Type_Def := T_Decl.As_Type_Decl.F_Type_Def;
@@ -2282,7 +2480,7 @@ package body Ada2WSDL.Parser is
 
    function Type_Definition
      (Node : Type_Decl'Class;
-      Base : Boolean) return Generator.Type_Data
+      Base : Boolean) return Definitions.Type_Data
    is
       E_Name : constant Defining_Name := Node.As_Base_Type_Decl.F_Name;
       T_Name : constant String := Img (E_Name);
@@ -2292,7 +2490,7 @@ package body Ada2WSDL.Parser is
 
    function Type_Definition
      (Node : Type_Expr'Class;
-      Base : Boolean) return Generator.Type_Data
+      Base : Boolean) return Definitions.Type_Data
    is
       E_Name : constant Name := Node.P_Type_Name;
       T_Name : constant String := Img (E_Name);

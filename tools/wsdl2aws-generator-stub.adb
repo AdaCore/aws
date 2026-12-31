@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2003-2025, AdaCore                     --
+--                     Copyright (C) 2003-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -36,6 +36,8 @@ package body Stub is
 
    Template_Stub_Ads : constant String := "s-stub.tads";
    Template_Stub_Adb : constant String := "s-stub.tadb";
+   Template_REST_Ads : constant String := "s-rest-stub.tads";
+   Template_REST_Adb : constant String := "s-rest-stub.tadb";
 
    -----------------
    -- End_Service --
@@ -49,8 +51,14 @@ package body Stub is
                   Characters.Handling.To_Lower (Format_Name (O, Name, True))
                   & "-client";
    begin
-      Generate (O, LL_Name & ".ads", Template_Stub_Ads, O.Stub_S_Trans);
-      Generate (O, LL_Name & ".adb", Template_Stub_Adb, O.Stub_B_Trans);
+      Generate
+        (O, LL_Name & ".ads",
+         (if O.REST then Template_REST_Ads else Template_Stub_Ads),
+         O.Stub_S_Trans);
+      Generate
+        (O, LL_Name & ".adb",
+         (if O.REST then Template_REST_Adb else Template_Stub_Adb),
+         O.Stub_B_Trans);
    end End_Service;
 
    -------------------
@@ -83,6 +91,17 @@ package body Stub is
       use type SOAP.Name_Space.Object;
 
    begin
+      if O.REST then
+         Add_TagV (O.Stub_S_Trans, "METHOD", To_String (O.Method));
+         Add_TagV (O.Stub_S_Trans, "PATH", To_String (O.Path));
+         Add_TagV (O.Stub_B_Trans, "METHOD", To_String (O.Method));
+         Add_TagV (O.Stub_B_Trans, "PATH", To_String (O.Path));
+         Add_TagV
+           (O.Stub_B_Trans, "REQUEST_TYPE", To_String (O.Request_Type));
+         Add_TagV (O.Stub_B_Trans, "REPLY_TYPE", To_String (O.Reply_Type));
+         Add_TagV (O.Stub_B_Trans, "IP_LOCATION", O.Locations);
+      end if;
+
       if Is_Simple_Wrapped_Parameter (O, Input) then
          Decl_Name := Decl_Name & Format_Name (O, To_String (Input.Name));
          Decl_Type := Decl_Type

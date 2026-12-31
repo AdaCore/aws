@@ -1,0 +1,98 @@
+POST /orders Create  body:Item=#/components/schemas/Order
+GET /orders List query:Status query:Max -
+GET /orders/latest Latest  -
+GET /orders/{id} Get path:id -
+PUT /orders/{id} Update path:id body:Item=#/components/schemas/Order
+PATCH /orders/{id} Add path:id body:Item,Count
+DELETE /orders/{id} Remove path:id -
+GET /orders/{Id}/notes/{name} Note query:Text query:Price query:Short path:name path:Id -
+POST /Orders/Ping Ping  -
+False
+POST /orders -> 200 1
+POST /orders -> 200 2
+GET /orders/latest -> 200 2
+GET /orders/2 -> 200 {"Customer":"B","Status":"Pending"}
+PUT /orders/1 -> 204
+GET /orders/1 -> 200 {"Customer":"C","Status":"Shipped"}
+GET /orders?Status=Pending&Max=10 -> 200 [2]
+GET /orders?Max=1&Status=Shipped&Other=1 -> 200 [1]
+GET /orders/7/notes/x-y?Text=a%2Fb&Price=-1.5e1&Short=true -> 200 "[a/b]-1.50000000000000E+01 TRUE [x-y] 7"
+GET /orders/7/notes/x.y?Text=&Price=2&Short=false -> 200 "[] 2.00000000000000E+00 FALSE [x.y] 7"
+PATCH /orders/1 -> 200 131
+PUT /orders/1 -> 204
+GET /orders/1 -> 200 {"Customer":"D","Status":"Shipped"}
+GET /orders/2 -> 200 {"Customer":"B","Status":"Pending"}
+DELETE /orders/1 -> 204
+GET /orders?Status=Shipped&Max=10 -> 200 []
+POST /Orders/Ping -> 200 true
+-- errors
+GET /orders/0 -> 400 {"detail":"value out of range","status":400,"title":"Bad Request"}
+GET /orders/abc -> 400 {"detail":"Get.id: number expected for type n1:Order_Id","status":400,"title":"Bad Request"}
+GET /orders/1.5 -> 400 {"detail":"Get.id: integer expected for type n1:Order_Id","status":400,"title":"Bad Request"}
+GET /orders/99999999999 -> 400 {"detail":"Get.id: invalid value for type n1:Order_Id","status":400,"title":"Bad Request"}
+GET /orders?Status=Pending -> 400 {"detail":"List.Max: parameter missing","status":400,"title":"Bad Request"}
+GET /orders?status=Pending&Max=1 -> 400 {"detail":"List.Status: parameter missing","status":400,"title":"Bad Request"}
+GET /orders?Status=Lost&Max=1 -> 400 {"detail":"value out of range","status":400,"title":"Bad Request"}
+GET /orders?Status=Pending&Max=0 -> 400 {"detail":"Max: must be at least 1","status":400,"title":"Bad Request"}
+GET /orders?Status=Pending&Max= -> 400 {"detail":"List.Max: number expected for type xsd:int","status":400,"title":"Bad Request"}
+GET /orders?Status=Pending&Max=null -> 400 {"detail":"List.Max: number expected for type xsd:int","status":400,"title":"Bad Request"}
+GET /orders?Status=Pending&Max=1&Max=2 -> 400 {"detail":"List.Max: more than one value","status":400,"title":"Bad Request"}
+GET /orders/7/notes/x?Text=a&Price=1&Short=1 -> 400 {"detail":"Note.Short: boolean expected for type xsd:boolean","status":400,"title":"Bad Request"}
+PUT /orders/1 -> 400 {"detail":"Argument named Customer not found","status":400,"title":"Bad Request"}
+PUT /orders/1 -> 400 {"detail":"Argument named Customer not found","status":400,"title":"Bad Request"}
+PUT /orders/1 -> 400 {"detail":"Update.Item: object expected","status":400,"title":"Bad Request"}
+PUT /orders/1 -> 400 {"detail":"invalid JSON, value expected (got DOC_END)","status":400,"title":"Bad Request"}
+PATCH /orders/1 -> 400 {"detail":"Argument named Item not found","status":400,"title":"Bad Request"}
+PUT /orders -> 405 {"status":405,"title":"Method Not Allowed"}
+POST /Orders/Get -> 404 {"status":404,"title":"Not Found"}
+(AWS, REST, "")
+
+ada2openapi: wrong.ads:6:4: wrong route "(AWS, REST, "")", GET, POST, PUT, PATCH or DELETE and a path are expected.
+(AWS, REST)
+
+ada2openapi: wrong.ads:6:4: wrong route "(AWS, REST)", GET, POST, PUT, PATCH or DELETE and a path are expected.
+(AWS, REST, 1)
+
+ada2openapi: wrong.ads:6:4: wrong route "(AWS, REST, 1)", GET, POST, PUT, PATCH or DELETE and a path are expected.
+(AWS, REST, "/p")
+
+ada2openapi: wrong.ads:6:4: wrong route "/p", GET, POST, PUT, PATCH or DELETE and a path are expected.
+(AWS, REST, "get /p")
+
+ada2openapi: wrong.ads:6:4: wrong route "get /p", GET, POST, PUT, PATCH or DELETE and a path are expected.
+(AWS, REST, "HEAD /p")
+
+ada2openapi: wrong.ads:6:4: wrong route "HEAD /p", GET, POST, PUT, PATCH or DELETE and a path are expected.
+(AWS, REST, "GET p")
+
+ada2openapi: wrong.ads:6:4: wrong route "GET p", the path must start with a slash.
+(AWS, REST, "GET /p?a")
+
+ada2openapi: wrong.ads:6:4: wrong route "GET /p?a", character not allowed in the path.
+(AWS, REST, "GET  /p")
+
+ada2openapi: wrong.ads:6:4: wrong route "GET  /p", the path must start with a slash.
+(AWS, REST, "GET /p/{d}")
+
+ada2openapi: wrong.ads:6:4: wrong route "GET /p/{d}", there is no parameter d.
+(AWS, REST, "GET /p/{}")
+
+ada2openapi: wrong.ads:6:4: wrong route "GET /p/{}", a parameter must be a full segment of the path.
+(AWS, REST, "GET /p/x{a}")
+
+ada2openapi: wrong.ads:6:4: wrong route "GET /p/x{a}", a parameter must be a full segment of the path.
+(AWS, REST, "GET /p/{a}/{A}")
+
+ada2openapi: wrong.ads:6:4: wrong route "GET /p/{a}/{A}", parameter A is more than once.
+(AWS, REST, "GET /p/{a}")
+
+ada2openapi: wrong.ads:6:4: parameter C cannot be in the URL, this is a record or an array.
+(AWS, REST, "POST /p/{c}")
+
+ada2openapi: wrong.ads:6:4: parameter C cannot be in the URL, this is a record or an array.
+(AWS, REST, "PUT /q/{a}")
+
+ada2openapi: wrong.ads:9:4: route GET /q/{id} has not the same parameter names as P.
+(AWS, REST, "GET /q/{b}")
+
+ada2openapi: wrong.ads:9:4: route GET /q/{id} already used by P.

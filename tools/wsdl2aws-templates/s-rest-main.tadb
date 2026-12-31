@@ -1,0 +1,39 @@
+@@--  REST server main
+@@--
+--  @_GENERATOR_@
+--
+--  AWS @_AWS_VERSION_@ - SOAP @_SOAP_VERSION_@
+--  This file was generated on @_NOW_@
+--  Template file s-rest-main.tadb
+--
+--  $ @_TOOL_NAME_@ @_OPTIONS_@
+
+pragma Ada_2022;
+pragma Warnings (Off);
+pragma Style_Checks (Off);
+
+with AWS.Config.Set;
+with AWS.Server;
+
+with @_SOAP_SERVICE_@.CB;
+with @_SOAP_SERVICE_@.Server;
+
+procedure @_UNIT_NAME_@ is
+
+   WS   : AWS.Server.HTTP;
+   Conf : AWS.Config.Object := AWS.Config.Get_Current;
+   Disp : @_SOAP_SERVICE_@.CB.Handler;
+
+begin
+   AWS.Config.Set.Server_Port (Conf, @_SOAP_SERVICE_@.Server.Port);
+
+@@IF@@ @_HTTP_VERSION_@ = HTTPV2
+   AWS.Config.Set.HTTP2_Activated (Conf, True);
+@@END_IF@@
+
+   @_SOAP_SERVICE_@.CB.Register (Disp);
+
+   AWS.Server.Start (WS, Disp, Conf);
+
+   AWS.Server.Wait (AWS.Server.Forever);
+end @_UNIT_NAME_@;

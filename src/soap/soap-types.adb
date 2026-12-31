@@ -2256,7 +2256,13 @@ package body SOAP.Types is
          end if;
 
          Append (Result, '>');
-         Append (Result, Image (OC));
+
+         if OC in XSD_Any_URI | XSD_Normalized_String | XSD_Token then
+            Utils.Encode (To_Unbounded_String (Image (OC)), Result);
+         else
+            Append (Result, Image (OC));
+         end if;
+
          Append (Result, "</");
          Append (Result, T_Name);
          Append (Result, '>');
@@ -2563,9 +2569,7 @@ package body SOAP.Types is
       Append (Result, Tag_Name (O));
 
       if Encoding = WSDL.Schema.Encoded then
-         Append (Result, " type=""");
-         Append (Result, O.Type_Name);
-         Append (Result, '"');
+         Append (Result, xsi_type (To_String (O.Type_Name)));
       end if;
 
       Append (Result, ">");

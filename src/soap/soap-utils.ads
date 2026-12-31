@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2000-2025, AdaCore                     --
+--                     Copyright (C) 2000-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -258,6 +258,15 @@ package SOAP.Utils is
       Type_Name : String := Types.XML_Any_URI;
       NS        : Name_Space.Object := Name_Space.No_Name_Space)
       return Types.XSD_Any_URI;
+
+   function AnyURI
+     (V         : String;
+      Name      : String := "item";
+      Type_Name : String := Types.XML_Any_URI;
+      NS        : Name_Space.Object := Name_Space.No_Name_Space)
+      return Types.XSD_Any_URI
+      renames Types.AnyURI;
+   --  Returns the SOAP URI for the given value and name
 
    function US
      (V         : Unbounded_String;

@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2003-2025, AdaCore                     --
+--                     Copyright (C) 2003-2026, AdaCore                     --
 --                                                                          --
 --  This library is free software;  you can redistribute it and/or modify   --
 --  it under terms of the  GNU General Public License  as published by the  --
@@ -33,6 +33,9 @@ package body CB is
    Template_CB_Ads : constant String := "s-skel-cb.tads";
    Template_CB_Adb : constant String := "s-skel-cb.tadb";
 
+   Template_REST_Ads : constant String := "s-rest-cb.tads";
+   Template_REST_Adb : constant String := "s-rest-cb.tadb";
+
    -----------------
    -- End_Service --
    -----------------
@@ -47,7 +50,31 @@ package body CB is
                   Characters.Handling.To_Lower (Format_Name (O, Name, True))
                   & "-cb";
       U_Name  : constant String := To_Unit_Name (Format_Name (O, Name, True));
+
+      procedure Copy (Name : String);
+      --  Copy a tag of the skeleton, if it exists
+
+      ----------
+      -- Copy --
+      ----------
+
+      procedure Copy (Name : String) is
+      begin
+         if Templates.Exists (O.Skel_S_Trans, Name) then
+            O.CB_B_Trans := @ & Templates.Get (O.Skel_S_Trans, Name);
+         end if;
+      end Copy;
+
    begin
+      if O.REST then
+         --  The profiles are the ones of the skeleton
+
+         Copy ("HAS_OUTPUT");
+         Copy ("PARAMETER_NAME");
+         Copy ("PARAMETER_TYPE");
+         Copy ("PROC_RETURN_TYPE");
+      end if;
+
       O.CB_S_Trans := O.CB_S_Trans
         & Templates.Assoc ("UNIT_NAME", U_Name);
       O.CB_B_Trans := O.CB_B_Trans
@@ -56,12 +83,12 @@ package body CB is
       Generate
         (O,
          LL_Name & ".ads",
-         Template_CB_Ads,
+         (if O.REST then Template_REST_Ads else Template_CB_Ads),
          O.CB_S_Trans);
       Generate
         (O,
          LL_Name & ".adb",
-         Template_CB_Adb,
+         (if O.REST then Template_REST_Adb else Template_CB_Adb),
          O.CB_B_Trans);
    end End_Service;
 
@@ -92,6 +119,20 @@ package body CB is
       Add_TagV (O.CB_B_Trans, "PROC_SPEC", Procs_Spec (O));
       Add_TagV (O.CB_B_Trans, "CB_UNIT", To_String (O.Unit));
       Add_TagV (O.CB_B_Trans, "PREFIX", To_String (O.Prefix));
+
+      if O.REST then
+         Add_TagV
+           (O.CB_B_Trans, "REQUEST_TYPE", To_String (O.Request_Type));
+         Add_TagV (O.CB_B_Trans, "METHOD", To_String (O.Method));
+         Add_TagV (O.CB_B_Trans, "PATH", To_String (O.Path));
+         Add_TagV (O.CB_B_Trans, "HAS_BODY", O.Has_Body);
+
+         --  The order of the parameters in the Ada spec is not known if some
+         --  are in the body and some are not.
+
+         Add_TagV
+           (O.CB_B_Trans, "IS_NAMED_CALL", O.Has_Body and then O.Has_URL);
+      end if;
    end New_Procedure;
 
    -------------------

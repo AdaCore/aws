@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<response>
+   <replace id="rate_message"><![CDATA[
+@@INCLUDE@@ message.thtml
+]]></replace>
+@@IF@@ @_RESULT_@ /= ""
+   <replace id="result"><![CDATA[
+@@INCLUDE@@ result.thtml
+]]></replace>
+@@END_IF@@
+   <replace id="rest">@_WEB_ESCAPE:WEB_ESCAPE:REST_@</replace>
+</response>

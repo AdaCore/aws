@@ -1,12 +1,12 @@
 @@--  Spec to support SOAP derived types
 @@--
---  wsdl2aws SOAP Generator v@_WSDL2AWS_VERSION_@
+--  @_GENERATOR_@
 --
 --  AWS @_AWS_VERSION_@ - SOAP @_SOAP_VERSION_@
 --  This file was generated on @_NOW_@
 --  Template file s-type-derived.tads
 --
---  $ wsdl2aws @_OPTIONS_@
+--  $ @_TOOL_NAME_@ @_OPTIONS_@
 
 pragma Ada_2022;
 pragma Warnings (Off);
@@ -102,6 +102,13 @@ package @_UNIT_NAME_@ is
      (D : @_BASE_NAME_@)
       return @_TYPE_NAME_@
       is (@_TYPE_NAME_@ (D));
+@@END_IF@@
+@@IF@@ @_LOWER:BASE_NAME_@ = "unbounded_string"
+
+   function From_String
+     (D : String)
+      return @_TYPE_NAME_@
+      is (From_@_ROUTINE_NAME_@ (To_Unbounded_String (D)));
 @@END_IF@@
 @@ELSE@@
    subtype @_TYPE_NAME_@ is

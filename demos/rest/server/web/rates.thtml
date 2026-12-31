@@ -1,0 +1,16 @@
+<section>
+<h2>Rates for 1 EUR</h2>
+<p class="help">Changing a rate also updates the conversion.</p>
+<table>
+   <tbody>
+@@TABLE@@
+      <tr><td><label for="rate_@_CODE_@">@_CODE_@</label></td>
+         <td><input id="rate_@_CODE_@" type="number" step="any"
+                    value="@_RATE_@" data-aws-on="change"
+                    data-aws-method="post" data-aws-url="/web/rate"
+                    data-aws-params="code=@_CODE_@"></td></tr>
+@@END_TABLE@@
+   </tbody>
+</table>
+<p id="rate_message" aria-live="polite"></p>
+</section>

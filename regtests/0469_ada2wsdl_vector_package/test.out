@@ -1,0 +1,86 @@
+<xsd:complexType name="Shapes">
+<xsd:sequence>
+<xsd:element name="x" type="n1:Shape"
+<xsd:complexType name="Used_Numbers">
+<xsd:sequence>
+<xsd:element name="x" type="n1:Number"
+<xsd:complexType name="Drawing">
+<xsd:all>
+<xsd:element name="Palette" type="n1:Colors"/>
+<xsd:element name="Names" type="n1:Texts"/>
+<xsd:complexType name="Colors">
+<xsd:sequence>
+<xsd:element name="x" type="n1:Color"
+<xsd:complexType name="Texts">
+<xsd:sequence>
+<xsd:element name="x" type="xsd:string"
+<xsd:complexType name="Shape">
+<xsd:all>
+<xsd:element name="Border" type="n1:Points"/>
+<xsd:complexType name="Points">
+<xsd:sequence>
+<xsd:element name="x" type="n1:Point"
+<xsd:simpleType name="Number">
+<xsd:restriction base="xsd:int">
+<xsd:minInclusive value=" 1"/>
+<xsd:maxInclusive value=" 100"/>
+<xsd:simpleType name="Color">
+<xsd:restriction base="xsd:string">
+<xsd:enumeration value="Red"/>
+<xsd:enumeration value="Green"/>
+<xsd:enumeration value="Blue"/>
+<xsd:complexType name="Numbers">
+<xsd:sequence>
+<xsd:element name="x" type="n1:Number"
+<xsd:complexType name="Smalls">
+<xsd:sequence>
+<xsd:element name="x" type="n1:Small"
+<xsd:complexType name="Point">
+<xsd:all>
+<xsd:element name="X" type="xsd:int"/>
+<xsd:element name="Y" type="xsd:int"/>
+<xsd:simpleType name="Small">
+<xsd:restriction base="xsd:int">
+== noenum
+<xsd:complexType name="Shapes">
+<xsd:sequence>
+<xsd:element name="x" type="n1:Shape"
+<xsd:complexType name="Used_Numbers">
+<xsd:sequence>
+<xsd:element name="x" type="n1:Number"
+<xsd:complexType name="Drawing">
+<xsd:all>
+<xsd:element name="Palette" type="n1:Colors"/>
+<xsd:element name="Names" type="n1:Texts"/>
+<xsd:complexType name="Colors">
+<xsd:sequence>
+<xsd:element name="x" type="xsd:string"
+<xsd:complexType name="Texts">
+<xsd:sequence>
+<xsd:element name="x" type="xsd:string"
+<xsd:complexType name="Shape">
+<xsd:all>
+<xsd:element name="Border" type="n1:Points"/>
+<xsd:complexType name="Points">
+<xsd:sequence>
+<xsd:element name="x" type="n1:Point"
+<xsd:simpleType name="Number">
+<xsd:restriction base="xsd:int">
+<xsd:minInclusive value=" 1"/>
+<xsd:maxInclusive value=" 100"/>
+<xsd:complexType name="Numbers">
+<xsd:sequence>
+<xsd:element name="x" type="n1:Number"
+<xsd:complexType name="Smalls">
+<xsd:sequence>
+<xsd:element name="x" type="n1:Small"
+<xsd:complexType name="Point">
+<xsd:all>
+<xsd:element name="X" type="xsd:int"/>
+<xsd:element name="Y" type="xsd:int"/>
+<xsd:simpleType name="Small">
+<xsd:restriction base="xsd:int">
+== call
+point 1 2
+point 5 6
+count 2142

@@ -1,0 +1,17 @@
+@@IF@@ @_COUNT_@ = 0
+<p>There is no order.</p>
+@@ELSE@@
+<table>
+   <thead>
+      <tr><th>Order</th><th>Given</th><th>Received</th><th></th></tr>
+   </thead>
+   <tbody>
+@@TABLE@@
+      <tr><td>@_ID_@</td><td>@_GIVEN_@</td><td>@_RECEIVED_@</td>
+         <td><button data-aws-on="click" data-aws-method="post"
+                     data-aws-url="/web/cancel" data-aws-params="id=@_ID_@"
+                     >Cancel</button></td></tr>
+@@END_TABLE@@
+   </tbody>
+</table>
+@@END_IF@@

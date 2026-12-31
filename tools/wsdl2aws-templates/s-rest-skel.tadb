@@ -1,0 +1,187 @@
+@@--  Skeleton for building a REST server
+@@--
+--  @_GENERATOR_@
+--
+--  AWS @_AWS_VERSION_@ - SOAP @_SOAP_VERSION_@
+--  This file was generated on @_NOW_@
+--  Template file s-rest-skel.tadb
+--
+--  $ @_TOOL_NAME_@ @_OPTIONS_@
+
+@@INCLUDE@@ s-common.macros
+@@--
+pragma Ada_2022;
+pragma Warnings (Off);
+pragma Style_Checks (Off);
+
+with Ada.Exceptions;
+with Ada.Assertions;
+with Ada.Strings.Unbounded;
+
+with AWS.Messages;
+with AWS.Services.Dispatchers.Route;
+with AWS.Translator;
+
+with SOAP.Message.JSON;
+with SOAP.Message.Payload;
+with SOAP.Name_Space;
+with SOAP.Parameters;
+with SOAP.Types.Set;
+with SOAP.Utils;
+with SOAP.WSDL.Schema;
+
+package body @_UNIT_NAME_@.Server is
+
+   use Ada.Exceptions;
+   use Ada.Strings.Unbounded;
+   use SOAP.Types;
+   use SOAP.Parameters;
+
+   Bad_Request : exception
+     renames AWS.Services.Dispatchers.Route.Bad_Request;
+
+@@TABLE@@
+
+   --
+   -- @_PROC_@_REST
+   --
+
+   function @_PROC_@_REST
+     (Request : AWS.Status.Data;
+      Path    : AWS.Parameters.List) return AWS.Response.Data
+   is
+      Is_Request_Valid : Boolean := False;
+      --  Set to True when all the parameters have been read. Before that an
+      --  exception is an error in the request, and after an error in the
+      --  service.
+   begin
+@@IF@@ @_HAS_INPUT_@
+      declare
+         REST_Name   : constant String := "@_SOAP_PROC_@";
+         REST_Schema : SOAP.WSDL.Schema.Definition
+                         renames @_UNIT_NAME_@.Schema;
+
+         Params : constant SOAP.Parameters.List :=
+                    SOAP.Parameters.Empty_List
+@@TABLE'TERSE@@
+@@IF@@ @_IP_LOCATION_@ = IN_PATH
+                    & SOAP.Message.JSON.Load_Parameter
+                        (Path, "@_IP_NAME_@", REST_Name, REST_Schema)
+@@ELSIF@@ @_IP_LOCATION_@ = IN_QUERY and @_IP_MIN_@ = 0
+                    & (if AWS.Status.Parameters (Request).Exist ("@_IP_NAME_@")
+                       then SOAP.Parameters.Empty_List
+                            & SOAP.Message.JSON.Load_Parameter
+                                (AWS.Status.Parameters (Request),
+                                 "@_IP_NAME_@", REST_Name, REST_Schema)
+                       else SOAP.Parameters.Empty_List)
+@@ELSIF@@ @_IP_LOCATION_@ = IN_CONTENT
+@@IF@@ @_IP_MIN_@ = 0
+                    & (if Integer (AWS.Status.Binary_Size (Request)) = 0
+                       then SOAP.Parameters.Empty_List
+                       else SOAP.Parameters.Empty_List
+                            & SOAP.Message.JSON.Load
+                                (AWS.Translator.To_String
+                                   (AWS.Status.Binary_Data (Request)),
+                                 "@_IP_NAME_@", REST_Name, REST_Schema))
+@@ELSE@@
+                    & SOAP.Message.JSON.Load
+                        (AWS.Translator.To_String
+                           (AWS.Status.Binary_Data (Request)),
+                         "@_IP_NAME_@", REST_Name, REST_Schema)
+@@END_IF@@
+@@ELSIF@@ @_IP_LOCATION_@ = IN_QUERY
+                    & SOAP.Message.JSON.Load_Parameter
+                        (AWS.Status.Parameters (Request),
+                         "@_IP_NAME_@", REST_Name, REST_Schema)
+@@END_IF@@
+@@END_TABLE@@
+@@IF@@ @_HAS_BODY_@ and not @_HAS_CONTENT_@
+@@-- The first one is used if a name is found twice, so the parameters in the
+@@-- URL cannot be changed by the body.
+                    & SOAP.Message.Parameters
+                        (SOAP.Message.JSON.Load_Payload
+                           (AWS.Translator.To_String
+                              (AWS.Status.Binary_Data (Request)),
+                            REST_Name,
+                            REST_Schema))
+@@END_IF@@
+                    ;
+@@TABLE'TERSE@@
+@@IF@@ @_IP_KIND_@ = K_ARRAY and @_IP_MIN_@ /= 0
+         @_IP_DECL_NAME_@_@_IP_TYPE_NAME_@_Array : constant SOAP.Types.SOAP_Array :=
+            SOAP.Parameters.Get (Params, "@_IP_NAME_@");
+@@ELSIF@@ @_IP_KIND_@ = K_ARRAY and @_IP_MAX_@ /= 1
+         @_IP_DECL_NAME_@_@_IP_TYPE_NAME_@_Array : constant SOAP.Types.SOAP_Array :=
+            (if SOAP.Parameters.Exist (Params, "@_IP_NAME_@")
+             then SOAP.Parameters.Get (Params, "@_IP_NAME_@")
+             else SOAP.Types.A (SOAP.Types.Set.Empty_Object, "@_IP_NAME_@"));
+@@ELSIF@@ (@_IP_KIND_@ = K_RECORD) and (@_IP_COMPOUND_SIZE_@ = 0)
+         @_IP_DECL_NAME_@_@_IP_TYPE_NAME_@_Record : constant SOAP.Types.SOAP_Record :=
+            SOAP.Types.R (SOAP.Types.Set.Empty_Object, "@_IP_NAME_@");
+@@ELSIF@@ @_IP_KIND_@ = K_RECORD
+         @_IP_DECL_NAME_@_@_IP_TYPE_NAME_@_Record : constant SOAP.Types.SOAP_Record :=
+            SOAP.Parameters.Get (Params, "@_IP_NAME_@");
+@@END_IF@@
+@@END_TABLE@@
+@@TABLE'TERSE'ALIGN_ON(":")@@
+         --  @_IP_NAME_@
+         @_GET_PARAMETERS_FROM_SOAP(@_IP_NAME_@)_@;
+@@END_TABLE@@
+      begin
+@@TABLE'TERSE@@
+         if @_CHECK_CONDITION_@ then
+            raise Bad_Request with "@_CHECK_MESSAGE_@";
+         end if;
+@@END_TABLE@@
+@@ELSE@@
+      begin
+@@END_IF@@
+         Is_Request_Valid := True;
+
+@@IF@@ @_HAS_OUTPUT_@
+         declare
+            Result   : @_PROC_RETURN_TYPE_@ :=
+@@IF@@ @_HAS_INPUT_@
+                         @_PROC_@_REST.@_PROC_@ (@_CB_PARAMETER_NAME_@);
+@@ELSE@@
+                         @_PROC_@_REST.@_PROC_@;
+@@END_IF@@
+            R_Params : SOAP.Parameters.List;
+         begin
+            @_M_OUT_PARAMS()_@
+
+            return AWS.Response.Build
+              ("@_REPLY_TYPE_@",
+               String'(SOAP.Message.JSON.Image
+                         (SOAP.Parameters.Argument (R_Params, 1))),
+               Status_Code => AWS.Messages.S@_STATUS_@);
+         end;
+@@ELSE@@
+@@IF@@ @_HAS_INPUT_@
+         @_PROC_@ (@_CB_PARAMETER_NAME_@);
+@@ELSE@@
+         @_PROC_@;
+@@END_IF@@
+
+         return AWS.Response.Acknowledge (AWS.Messages.S@_STATUS_@);
+@@END_IF@@
+      end;
+   exception
+      when Constraint_Error | Ada.Assertions.Assertion_Error =>
+         --  The last one is for the predicates of the types
+         if Is_Request_Valid then
+            raise;
+         else
+            raise Bad_Request with "value out of range";
+         end if;
+
+      when E : SOAP.Types.Data_Error | SOAP.SOAP_Error =>
+         if Is_Request_Valid then
+            raise;
+         else
+            raise Bad_Request with Exception_Message (E);
+         end if;
+   end @_PROC_@_REST;
+@@END_TABLE@@
+
+end @_UNIT_NAME_@.Server;

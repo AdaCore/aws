@@ -1,0 +1,118 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Points",
+    "version": "1.0"
+  },
+  "servers": [ { "url": "/api/" } ],
+  "paths": {
+    "/last%2Done": {
+      "summary": "The last point",
+      "get": {
+        "operationId": "Last_Point",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/B.C.Point" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/move": {
+      "post": {
+        "operationId": "Move",
+        "summary": "Move a point",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [ "From", "To", "Count" ],
+                "properties": {
+                  "From": { "$ref": "#/components/schemas/A.Point" },
+                  "To": { "$ref": "#/components/schemas/B.C.Point" },
+                  "Count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "exclusiveMaximum": 10,
+                    "format": "int32"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/A.Point" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sum": {
+      "post": {
+        "operationId": "Sum",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [ "Items" ],
+                "properties": {
+                  "Items": { "$ref": "#/components/schemas/A.Points" }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/A.Point" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "A.Point": {
+        "type": "object",
+        "required": [ "X", "Y" ],
+        "properties": {
+          "X": { "type": "number", "format": "float" },
+          "Y": { "type": "number", "format": "float" }
+        }
+      },
+      "A.Points": {
+        "type": "array",
+        "items": { "$ref": "#/components/schemas/A.Point" },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "B.C.Point": {
+        "type": "object",
+        "required": [ "X", "Y" ],
+        "properties": {
+          "X": { "type": "integer", "format": "int32" },
+          "Y": { "type": "integer", "format": "int32" }
+        }
+      }
+    }
+  }
+}

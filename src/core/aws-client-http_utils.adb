@@ -64,6 +64,17 @@ package body AWS.Client.HTTP_Utils is
    --  Returns Real_Time.Time_Last if Right is Real_Time.Time_Span_Last,
    --  otherwise returns Left + Right.
 
+   function Retry_Count
+     (Connection : HTTP_Connection;
+      Kind       : Method_Kind) return Natural
+   is
+     (if Kind = PATCH and then Connection.Implicit_Retry
+      then 0
+      else Connection.Retry);
+   --  Returns the number of times the request can be sent again after an
+   --  error. PATCH is not idempotent (RFC 5789, 2), so it must not be sent
+   --  again if this is not explicitly asked by the user (RFC 9110, 9.2.2).
+
    procedure Send_Request_1
      (Connection : in out HTTP_Connection;
       Kind       : Method_Kind;
@@ -2805,7 +2816,7 @@ package body AWS.Client.HTTP_Utils is
    is
       use Ada.Real_Time;
       Stamp         : constant Time := Clock;
-      Try_Count     : Natural := Connection.Retry;
+      Try_Count     : Natural := Retry_Count (Connection, Kind);
       Auth_Attempts : Auth_Attempts_Count := [others => 2];
       Auth_Is_Over  : Boolean;
    begin
@@ -2816,9 +2827,10 @@ package body AWS.Client.HTTP_Utils is
             Open_Set_Common_Header
               (Connection, Method_Kind'Image (Kind), URI, Headers);
 
-            --  Add content length if needed
+            --  Add content length if needed, it is expected for a method which
+            --  has a body even if empty (RFC 9110, 8.6).
 
-            if Data'Length > 0 then
+            if Data'Length > 0 or else Kind = PATCH then
                Set_Header
                  (Connection.F_Headers,
                   Messages.Content_Length_Token,
@@ -2879,7 +2891,7 @@ package body AWS.Client.HTTP_Utils is
       use Ada.Real_Time;
 
       Stamp         : constant Time := Clock;
-      Try_Count     : Natural := Connection.Retry;
+      Try_Count     : Natural := Retry_Count (Connection, Kind);
       Auth_Attempts : Auth_Attempts_Count := [others => 2];
       Auth_Is_Over  : Boolean;
 

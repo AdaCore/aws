@@ -1,0 +1,19 @@
+:root     { color-scheme: light dark; --line: #8886; }
+body      { font: 16px/1.5 system-ui, sans-serif; margin: 0 auto;
+            max-width: 60rem; padding: 1rem; }
+main      { display: grid; gap: 1rem;
+            grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); }
+section   { border: 1px solid var(--line); border-radius: .5rem;
+            min-width: 0; padding: 1rem; }
+h1, h2    { line-height: 1.2; margin: 0 0 .5rem; }
+h2        { font-size: 1.2rem; }
+label     { display: inline-block; margin: 0 .5rem .5rem 0; }
+button, input, select { font: inherit; }
+input     { width: 8rem; }
+table     { border-collapse: collapse; }
+th, td    { padding: .2rem 1rem .2rem 0; text-align: right; }
+th:first-child, td:first-child { text-align: left; }
+pre       { white-space: pre-wrap; overflow-wrap: anywhere; }
+.help     { margin-top: 0; opacity: .8; }
+.error    { color: #c33; }
+.ok       { color: #2a8a3a; }

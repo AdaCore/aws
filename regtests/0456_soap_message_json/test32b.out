@@ -1,0 +1,165 @@
+
+== scalars
+Int -2147483648 -> -2147483648 (xsd:int)
+Int 2147483648 -> SOAP.TYPES.DATA_ERROR: P.Int: invalid value for type xsd:int
+Int 1.0 -> SOAP.TYPES.DATA_ERROR: P.Int: integer expected for type xsd:int
+Int 1e2 -> SOAP.TYPES.DATA_ERROR: P.Int: integer expected for type xsd:int
+Int "1" -> SOAP.TYPES.DATA_ERROR: P.Int: integer expected for type xsd:int
+Int true -> SOAP.TYPES.DATA_ERROR: P.Int: integer expected for type xsd:int
+Int null -> SOAP.TYPES.DATA_ERROR: P.Int: null value not expected
+Int {} -> SOAP.TYPES.DATA_ERROR: P.Int: integer expected for type xsd:int
+Int [1] -> SOAP.TYPES.DATA_ERROR: P.Int: integer expected for type xsd:int
+Long 9223372036854775807 -> 9223372036854775807 (xsd:long)
+Long 9223372036854775808 -> SOAP.TYPES.DATA_ERROR: P.Long: invalid value for type xsd:long
+Integer -123456789012345678901234567890 -> -123456789012345678901234567890 (xsd:integer)
+Short -32768 -> -32768 (xsd:short)
+Short 32768 -> SOAP.TYPES.DATA_ERROR: P.Short: invalid value for type xsd:short
+Byte 127 -> 127 (xsd:byte)
+Byte 128 -> SOAP.TYPES.DATA_ERROR: P.Byte: invalid value for type xsd:byte
+Unsigned_Long 18446744073709551615 -> 18446744073709551615 (xsd:unsignedLong)
+Unsigned_Long 18446744073709551616 -> SOAP.TYPES.DATA_ERROR: P.Unsigned_Long: invalid value for type xsd:unsignedLong
+Unsigned_Int 4294967295 -> 4294967295 (xsd:unsignedInt)
+Unsigned_Int -1 -> SOAP.TYPES.DATA_ERROR: P.Unsigned_Int: invalid value for type xsd:unsignedInt
+Unsigned_Short 65535 -> 65535 (xsd:unsignedShort)
+Unsigned_Byte 255 -> 255 (xsd:unsignedByte)
+Unsigned_Byte 256 -> SOAP.TYPES.DATA_ERROR: P.Unsigned_Byte: invalid value for type xsd:unsignedByte
+Double 1 -> 1.00000000000000E+00 (xsd:double)
+Double -2.5E-3 -> -2.50000000000000E-03 (xsd:double)
+Double 1e400 -> SOAP.TYPES.DATA_ERROR: P.Double: invalid value for type xsd:double
+Double -1e400 -> SOAP.TYPES.DATA_ERROR: P.Double: invalid value for type xsd:double
+Float 0.25 -> 2.50000E-01 (xsd:float)
+Float 1e39 -> SOAP.TYPES.DATA_ERROR: P.Float: invalid value for type xsd:float
+Float "NaN" -> SOAP.TYPES.DATA_ERROR: P.Float: number expected for type xsd:float
+Decimal 12345678901.125 -> 12345678901.1250 (xsd:decimal)
+Boolean true -> true (xsd:boolean)
+Boolean false -> false (xsd:boolean)
+Boolean 1 -> SOAP.TYPES.DATA_ERROR: P.Boolean: boolean expected for type xsd:boolean
+Boolean "true" -> SOAP.TYPES.DATA_ERROR: P.Boolean: boolean expected for type xsd:boolean
+Enum "Red" -> "Red" (Color)
+Enum 0 -> SOAP.TYPES.DATA_ERROR: P.Enum: string expected for type Color
+Base64 "QVdT" -> "QVdT" (xsd:base64Binary)
+Derived 5 -> 5 (Small)
+Unknown_Type 5 -> SOAP.TYPES.DATA_ERROR: P.Unknown_Type: type tns:Nothing not found in the schema
+Any 1 -> 1 (xsd:int)
+Any 2147483648 -> 2147483648 (xsd:long)
+Any 9223372036854775808 -> 9223372036854775808 (xsd:integer)
+Any 1.5 -> 1.50000000000000E+00 (xsd:double)
+Any true -> true (xsd:boolean)
+Any "str" -> "str" (xsd:string)
+Not_There 1 -> SOAP.TYPES.DATA_ERROR: P.Not_There: not found in the schema
+
+== floating point numbers
+double 0.00000000000000E+00 TRUE
+double -1.50000000000000E+00 TRUE
+double 1.00000000000000E-01 TRUE
+double 3.0000000000000004E-001 TRUE
+double 3.3333333333333331E-001 TRUE
+double 1.7976931348623157E+308 TRUE
+double -1.7976931348623157E+308 TRUE
+double 2.2250738585072014E-308 TRUE
+float 1.00000E-01 TRUE
+float 3.33333343E-001 TRUE
+float 3.40282347E+038 TRUE
+float 1.17549435E-038 TRUE
+double +inf -> SOAP.TYPES.DATA_ERROR: +INF has no JSON representation
+double -inf -> SOAP.TYPES.DATA_ERROR: -INF has no JSON representation
+double nan -> SOAP.TYPES.DATA_ERROR: NaN has no JSON representation
+float +inf -> SOAP.TYPES.DATA_ERROR: +INF has no JSON representation
+float nan -> SOAP.TYPES.DATA_ERROR: NaN has no JSON representation
+
+== strings
+String "" -> "" (xsd:string)
+String "a" -> "a" (xsd:string)
+String "\"\\\/" -> "\"\\/" (xsd:string)
+String "\b\f\n\r\t" -> "\b\f\n\r\t" (xsd:string)
+String "\u0001\u001F\u007f" -> "\u0001\u001f[127]" (xsd:string)
+String "\u00e9" -> "[195][169]" (xsd:string)
+String "[195][169]" -> "[195][169]" (xsd:string)
+Ada string [233]
+String "\u20ac" -> "?" (xsd:string)
+String "\ud83d\ude00" -> "?" (xsd:string)
+String "\ud83d" -> "?" (xsd:string)
+String "[233]" -> SOAP.TYPES.DATA_ERROR: invalid JSON
+String "[195][169][195]" -> SOAP.TYPES.DATA_ERROR: invalid JSON
+String "[10]" -> SOAP.TYPES.DATA_ERROR: invalid JSON
+String "\x" -> SOAP.TYPES.DATA_ERROR: invalid JSON
+String "abc -> SOAP.TYPES.DATA_ERROR: invalid JSON
+Normalized "a b" -> "a b" (xsd:normalizedString)
+Token "a b" -> "a b" (xsd:token)
+URI "http://localhost/a?b=c&d" -> "http://localhost/a?b=c&d" (xsd:anyURI)
+
+== times
+UTC TRUE
+offset TRUE
+dateTime TRUE
+date TRUE TRUE
+time TRUE
+Duration "PT1H2M3.5S" -> "PT1H2M3.5S" (xsd:duration)
+Duration "1 hour" -> SOAP.TYPES.DATA_ERROR: P.Duration: invalid value for type xsd:duration
+Date_Time "yesterday" -> SOAP.TYPES.DATA_ERROR: P.Date_Time: invalid value for type xsd:dateTime
+Date_Time "2026-13-14T10:20:30Z" -> SOAP.TYPES.DATA_ERROR: P.Date_Time: invalid value for type xsd:dateTime
+Date_Time 1 -> SOAP.TYPES.DATA_ERROR: P.Date_Time: string expected for type xsd:dateTime
+
+== parameters
+empty -> {}
+two -> {"Int":1,"String":"a"}
+null -> {}
+unknown -> {"Int":1}
+duplicate -> SOAP.TYPES.DATA_ERROR: P.Int: duplicate field
+duplicate null -> SOAP.TYPES.DATA_ERROR: P.Int: duplicate field
+escaped name -> {"Int":3}
+array -> SOAP.TYPES.DATA_ERROR: a JSON object is expected for parameters
+value -> SOAP.TYPES.DATA_ERROR: a JSON object is expected for parameters
+no text -> SOAP.TYPES.DATA_ERROR: invalid JSON
+not closed -> SOAP.TYPES.DATA_ERROR: invalid JSON
+trailing comma -> SOAP.TYPES.DATA_ERROR: invalid JSON
+trailing data -> SOAP.TYPES.DATA_ERROR: invalid JSON
+not closed in unknown -> SOAP.TYPES.DATA_ERROR: invalid JSON
+leading zero -> SOAP.TYPES.DATA_ERROR: invalid JSON
+
+== no schema
+I 12
+F TRUE
+S a
+B TRUE
+N FALSE
+X 1
+A 2
+nested 90 -> {"A":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}
+nested 200 -> SOAP.TYPES.DATA_ERROR: too many nested values
+nested 100_000 -> SOAP.TYPES.DATA_ERROR: too many nested values
+nested 100_000 unknown -> {}
+
+== generated types
+{"Item":{"Id":12,"Customer":"Ada \"L\" [195][169]","Status":"Shipped","Serial":18446744073709551615,"Paid":{"Cash":1.05000000000000E+01},"Load":{"attribute_value":3,"unit":"kg"},"Lines":[{"Product":"nut","Quantity":10},{"Product":"bolt","Quantity":20}],"Codes":[7,-8],"Priority":1,"Notes":["only one"],"Tags":[{"Key":"k","Value":"v"}]}}
+procedure Store
+same record TRUE
+minimal -> {"Item":{"Id":1,"Customer":"","Status":"Pending","Serial":18446744073709551615,"Paid":{"Card":"x"},"Load":{"attribute_value":1,"unit":"g"},"Lines":[],"Codes":[]}}
+null and empty options -> {"Item":{"Id":1,"Customer":"c","Status":"Pending","Serial":1,"Paid":{"Card":"x"},"Load":{"attribute_value":1,"unit":"g"},"Lines":[],"Codes":[1,2,3]}}
+options as array or single value, unknown fields -> {"Item":{"Id":1,"Customer":"c","Status":"Pending","Serial":1,"Paid":{"Cash":2.00000000000000E+00},"Load":{"attribute_value":1,"unit":"g"},"Lines":[],"Codes":[],"Priority":4,"Notes":["a","b"],"Tags":[{"Key":"a","Value":"1"},{"Key":"b","Value":"2"}]}}
+response StoreResponse {"Result":77} 77
+value  78
+
+== generated types, errors
+no error -> {"Item":{"Id":1000,"Customer":"c","Status":"Pending","Serial":1,"Paid":{"Card":"x"},"Load":{"attribute_value":1,"unit":"g"},"Lines":[],"Codes":[]}}
+string for integer -> SOAP.TYPES.DATA_ERROR: Store.Item.Id: integer expected for type tns:Order_Id
+wrong enumeration -> rejected by the conversion to Ada
+negative unsigned -> SOAP.TYPES.DATA_ERROR: Store.Item.Serial: invalid value for type xs:unsignedLong
+2**64 -> SOAP.TYPES.DATA_ERROR: Store.Item.Serial: invalid value for type xs:unsignedLong
+record is an array -> SOAP.TYPES.DATA_ERROR: Store.Item.Paid: object expected
+record is a string -> SOAP.TYPES.DATA_ERROR: Store.Item.Paid: object expected
+array is a record -> SOAP.TYPES.DATA_ERROR: Store.Item.Lines: array expected
+null in an array -> SOAP.TYPES.DATA_ERROR: Store.Item.Lines.item: null value not expected
+wrong item -> SOAP.TYPES.DATA_ERROR: Store.Item.Lines.item: object expected
+nested -> SOAP.TYPES.DATA_ERROR: Store.Item.Lines.item.Product: string expected for type xs:string
+null in a set -> SOAP.TYPES.DATA_ERROR: Store.Item.Notes: null value not expected
+array for a scalar -> SOAP.TYPES.DATA_ERROR: Store.Item.Customer: string expected for type xs:string
+duplicate field -> SOAP.TYPES.DATA_ERROR: Store.Item.Customer: duplicate field
+out of range -> rejected by the conversion to Ada
+null for a mandatory field -> SOAP.TYPES.DATA_ERROR: Argument named Customer not found
+missing fields -> SOAP.TYPES.DATA_ERROR: Argument named Customer not found
+missing parameter -> SOAP.TYPES.DATA_ERROR: Argument named Item not found
+
+== from XML
+{"Item":{"Id":1,"Customer":"c","Status":"Pending","Serial":3,"Paid":{"Card":"x"},"Load":{"attribute_value":1,"unit":"g"},"Lines":[{"Product":"p","Quantity":2}],"Codes":["1"],"Notes":["a","b"]}}
+same record TRUE

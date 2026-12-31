@@ -1,0 +1,156 @@
+* valid
+* not JSON
+  Error: doc.json is not a valid JSON document
+* text after
+  Error: doc.json is not a valid JSON document
+* duplicate
+  Error: #: duplicate field openapi
+* array
+  Error: doc.json is not an OpenAPI 3.0 or 3.1 document
+* version
+  Error: doc.json is not an OpenAPI 3.0 or 3.1 document
+* version 3.0
+* no path
+  Error: no path found in doc.json
+* wrong paths
+  Error: #/paths: object expected
+* title
+* empty title
+  Error: '' cannot be used as service name, consider using option -s
+* server variable
+  Error: #/servers/0: variable without value in the URL
+* path
+  Error: #/paths/get: a path must start with a slash
+* path item
+  Error: #/paths/~1get: object expected
+* no operationId
+* operationId
+* method
+  Error: #/paths/~1get/trace: method not supported
+* body reference
+  Error: #/paths/~1get/post/requestBody: reference #/a not found
+* optional body
+  warning: #/paths/~1get/post/requestBody/content/application~1json/schema: the body is required by the generated code
+* body type
+  Error: #/paths/~1get/post/requestBody/content: application/json expected
+* body
+* body name
+* wrong body name
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema: name "a.b" not supported
+* body name type
+  Error: #/paths/~1get/post/requestBody/x-body-name: string expected
+* no response
+  Error: #/paths/~1get/post/responses: no successful response
+* responses
+  warning: #/paths/~1get/post/responses: more than one successful response, 200 is used
+* status
+  Error: #/paths/~1get/post/responses: status 206 not supported
+* status range
+* only errors
+  Error: #/paths/~1get/post/responses: no successful response
+* missing responses
+  warning: #/paths/~1get/post: no response described, no content expected
+* no content
+* response reference
+  Error: #/paths/~1get/post/responses/200: reference #/a not found
+* optional
+* no type
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: schema without type not supported
+* types
+* null
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: type null not supported here
+* boolean schema
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: schema not supported, an object is expected
+* oneOf
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id/oneOf: keyword oneOf not supported
+* oneOf null
+* allOf
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id/allOf/1: only the objects are supported in allOf
+* map
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: object without properties not supported
+* minimum
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: integer expected for minimum and maximum
+* wrong minimum
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id/minimum: number expected
+* unnamed array
+* unnamed object
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: object without properties not supported
+* unnamed enum
+* external
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: reference types.json#/Id not supported
+* unknown
+  Error: #/paths/~1get/post/requestBody/content/application~1json/schema/properties/Id: reference #/components/schemas/Id not found
+* parameter: valid
+* parameter: path
+* parameter: shared
+* parameter: header
+  Error: #/paths/~1get/post/parameters/0: only the parameters in path or query are supported
+* parameter: optional header
+  warning: #/paths/~1get/post/parameters/0: parameter Q ignored
+* parameter: ignored header
+* parameter: no name
+  Error: #/paths/~1get/post/parameters/0: name expected
+* parameter: no schema
+  Error: #/paths/~1get/post/parameters/0: schema expected
+* parameter: optional
+* parameter: style
+  Error: #/paths/~1get/post/parameters/0: style deepObject not supported
+* parameter: same name
+  Error: #/paths/~1get/post: more than one parameter named Id
+* parameter: not an identifier
+* parameter: wrong name
+  Error: #/paths/~1get/post/parameters/0: name "a.b" not supported
+* parameter: name used by the client
+  Error: #/paths/~1get/post/parameters/0: the name connection is used by the generated code
+* parameter: list
+* parameter: no explode
+  Error: #/paths/~1get/post/parameters/0: an array without explode not supported
+* parameter: record
+  Error: #/paths/~1get/post/parameters/0: an object is only supported in the body
+* parameter: not in path
+  Error: #/paths/~1get/post/parameters/0: parameter Q not found in the path
+* parameter: not described
+  Error: #/paths/~1get~1{A}/post: a parameter of the path is not described
+* parameter: shared not described
+  Error: #/paths/~1get~1{A}/post: a parameter of the path is not described
+* additional
+  warning: #/components/schemas/Order: additional properties ignored
+* name
+* same name
+  Error: #/components/schemas/Order/properties/a_b: more than one property named a_b
+* reserved word
+* recursive
+  Error: #/components/schemas/Order: recursive schema not supported
+* enum
+* wrong enum
+  warning: #/components/schemas/Order: values of the enumeration not checked
+* no items
+  Error: #/components/schemas/Order: items expected
+* size
+  warning: #/components/schemas/Order: size of the array not checked
+* matrix
+  Error: #/components/schemas/Order/items: array of arrays not supported
+* pattern ^[a-z]+$
+* pattern a
+* pattern ^(a|b)c/.$
+* pattern ^/d$
+  warning: #/components/schemas/Order: a condition on the value is not checked
+* pattern ^a{2}$
+  warning: #/components/schemas/Order: a condition on the value is not checked
+* pattern ^a|b$
+  warning: #/components/schemas/Order: a condition on the value is not checked
+* pattern (?:a)
+  warning: #/components/schemas/Order: a condition on the value is not checked
+* pattern [
+  warning: #/components/schemas/Order: a condition on the value is not checked
+* pattern ^$
+  warning: #/components/schemas/Order: a condition on the value is not checked
+* constraint
+  warning: #/components/schemas/Order/properties/Name: constraints not checked by the generated code, use a named schema
+* no skip
+  Error: #/paths/~1get/post/requestBody/content: application/json expected
+* skip
+  warning: #/paths/~1get/post: operation ignored, #/paths/~1get/post/requestBody/content: application/json expected
+* skip all
+  warning: #/paths/~1get/post: operation ignored, #/paths/~1get/post/requestBody/content: application/json expected
+  Error: no operation found in doc.json

@@ -1,0 +1,17 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<soapenv:Envelope soapenv:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/" xmlns:soapenc="http://schemas.xmlsoap.org/soap/encoding/" xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<soapenv:Body>
+<awsns:Next xmlns:awsns="http://soapaws/"
+ xmlns:n1="http://soapaws/Api_pkg/"
+ xmlns:n2="http://soapaws/Items_pkg/">
+<n1:P xsi:type="n1:Pen">
+   <Ink xsi:type="n2:Color">Green</Ink>
+   <Size xsi:type="n2:Number">12</Size>
+</n1:P>
+</awsns:Next>
+</soapenv:Body>
+</soapenv:Envelope>
+schema : Green
+no schema : Green
+old, schema : Green
+old, no schema : Green

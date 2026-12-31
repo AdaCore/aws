@@ -2507,7 +2507,7 @@ This templates can used the following tags:
 
 *METHOD*
 
-  The request method (Either GET, HEAD, POST or PUT)
+  The request method (GET, HEAD, POST, PUT, PATCH...)
 
 *PAYLOAD*
 

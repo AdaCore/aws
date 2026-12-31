@@ -227,7 +227,8 @@ package body AWS.Client is
          --  closed while trying to get some data from the server. To be nicer
          --  from user's point of view just make sure we retry at least one
          --  time before reporting an error.
-         Connection.Retry := 1;
+         Connection.Retry          := 1;
+         Connection.Implicit_Retry := True;
       end if;
 
       if Connection.HTTP_Version = HTTPv2 then
@@ -591,6 +592,109 @@ package body AWS.Client is
    begin
       return To_String (Connection.Host);
    end Host;
+
+   -----------
+   -- Patch --
+   -----------
+
+   function Patch
+     (URL          : String;
+      Data         : String;
+      Content_Type : String          := No_Data;
+      User         : String          := No_Data;
+      Pwd          : String          := No_Data;
+      Proxy        : String          := No_Data;
+      Proxy_User   : String          := No_Data;
+      Proxy_Pwd    : String          := No_Data;
+      Timeouts     : Timeouts_Values := No_Timeout;
+      Headers      : Header_List     := Empty_Header_List;
+      User_Agent   : String          := Default.User_Agent;
+      HTTP_Version : HTTP_Protocol   := HTTP_Default) return Response.Data
+   is
+      Connection : HTTP_Connection;
+      Result     : Response.Data;
+   begin
+      Create (Connection,
+              URL, User, Pwd, Proxy, Proxy_User, Proxy_Pwd,
+              Persistent   => False,
+              Timeouts     => Timeouts,
+              User_Agent   => User_Agent,
+              HTTP_Version => HTTP_Version);
+
+      Patch (Connection, Result, Data, Content_Type, Headers => Headers);
+      Close (Connection);
+      return Result;
+   exception
+      when others =>
+         Close (Connection);
+         raise;
+   end Patch;
+
+   function Patch
+     (URL          : String;
+      Data         : Stream_Element_Array;
+      Content_Type : String          := No_Data;
+      User         : String          := No_Data;
+      Pwd          : String          := No_Data;
+      Proxy        : String          := No_Data;
+      Proxy_User   : String          := No_Data;
+      Proxy_Pwd    : String          := No_Data;
+      Timeouts     : Timeouts_Values := No_Timeout;
+      Headers      : Header_List     := Empty_Header_List;
+      User_Agent   : String          := Default.User_Agent;
+      HTTP_Version : HTTP_Protocol   := HTTP_Default) return Response.Data
+   is
+      Connection : HTTP_Connection;
+      Result     : Response.Data;
+   begin
+      Create (Connection,
+              URL, User, Pwd, Proxy, Proxy_User, Proxy_Pwd,
+              Persistent   => False,
+              Timeouts     => Timeouts,
+              User_Agent   => User_Agent,
+              HTTP_Version => HTTP_Version);
+
+      Patch (Connection, Result, Data, Content_Type, Headers => Headers);
+      Close (Connection);
+      return Result;
+   exception
+      when others =>
+         Close (Connection);
+         raise;
+   end Patch;
+
+   procedure Patch
+     (Connection   : in out HTTP_Connection;
+      Result       : out Response.Data;
+      Data         : String;
+      Content_Type : String      := No_Data;
+      URI          : String      := No_Data;
+      Headers      : Header_List := Empty_Header_List) is
+   begin
+      Patch
+        (Connection, Result, Translator.To_Stream_Element_Array (Data),
+         Content_Type, URI, Headers);
+   end Patch;
+
+   procedure Patch
+     (Connection   : in out HTTP_Connection;
+      Result       : out Response.Data;
+      Data         : Stream_Element_Array;
+      Content_Type : String      := No_Data;
+      URI          : String      := No_Data;
+      Headers      : Header_List := Empty_Header_List)
+   is
+      All_Headers : Header_List := Headers;
+   begin
+      if Content_Type /= No_Data
+        and then not All_Headers.Exist (Messages.Content_Type_Token)
+      then
+         All_Headers.Add (Messages.Content_Type_Token, Content_Type);
+      end if;
+
+      Send_Request
+        (Connection, HTTP_Utils.PATCH, Result, URI, Data, All_Headers);
+   end Patch;
 
    ----------
    -- Post --
@@ -1135,7 +1239,8 @@ package body AWS.Client is
    procedure Set_Retry
      (Connection : in out HTTP_Connection; Value : Natural) is
    begin
-      Connection.Retry := Value;
+      Connection.Retry          := Value;
+      Connection.Implicit_Retry := False;
    end Set_Retry;
 
    --------------------------

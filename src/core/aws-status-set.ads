@@ -127,11 +127,15 @@ package AWS.Status.Set is
      (D            : in out Data;
       Method       : String;
       URI          : String;
-      HTTP_Version : String);
+      HTTP_Version : String;
+      Target       : String := "");
    --  Set values for the request line:
    --
    --  GET URI[?parametrers] [HTTP/1.0 or HTTP/1.1]
    --  POST URI [HTTP/1.0 or HTTP/1.1]
+   --
+   --  Target is the request target as sent by the client (RFC 9112, 3.2), it
+   --  is used to set the encoded path. The default is to use URI.
    --
    --  Save the calendar time of the request.
 

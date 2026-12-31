@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2003-2020, AdaCore                     --
+--                     Copyright (C) 2003-2026, AdaCore                     --
 --                                                                          --
 --  This is free software;  you can redistribute it  and/or modify it       --
 --  under terms of the  GNU General Public License as published  by the     --
@@ -241,6 +241,13 @@ begin
       end if;
 
       Parser.Start;
+
+      if not Options.Quiet then
+         Text_IO.New_Line;
+         Text_IO.Put_Line
+           ("WSDL document " & Filename
+            & " is created for " & To_String (Options.File_Name) & '.');
+      end if;
 
       Generator.Write (Filename);
    end;
