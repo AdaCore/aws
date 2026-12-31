@@ -12,8 +12,8 @@ embed in any applications. It means that you can communicate with your
 application using a standard Web browser and this without the need for a Web
 Server. AWS is fully developed in Ada with GNAT.
 
-AWS support SOAP/WSDL, Server Push, HTTPS/SSL, client HTTP, hotplug
-modules...
+AWS support SOAP/WSDL, REST/OpenAPI, Server Push, HTTPS/SSL, client HTTP,
+hotplug modules...
 
 AWS comes with SOAP/WSDL support, two tools are proposed:
 
@@ -29,6 +29,18 @@ This on-line service is not available anymore but the current implementation
 is validated against the Apache/AXIS SOAP implementation to ensure the
 interoperability. Some users have also reported to have used AWS/SOAP with
 .NET and gSOAP without trouble.
+
+AWS also comes with REST/OpenAPI support, two tools are proposed:
+
+   ada2openapi   which generates an OpenAPI document from an Ada spec
+
+   openapi2aws   which generates stubs/skeletons AWS code from an OpenAPI
+                 document
+
+These tools support the same Ada types as the SOAP/WSDL ones, so a service can
+be proposed with both SOAP and REST from a single Ada spec. The documents are
+in JSON, ada2openapi generates the version 3.1 of the OpenAPI Specification and
+openapi2aws reads the versions 3.0 and 3.1. See demos/rest for an example.
 
 
 Non upward compatible changes
@@ -49,6 +61,13 @@ implementations.
   for supporting arrays in record and was made the default for
   wsdl2aws. It is now the only support for arrays in record and it is
   also used for optional routine parameters and optional record fields.
+
+- The PATCH method has been added to AWS.Status.Request_Method.
+
+  A case statement on this type without an others choice does not compile
+  anymore, a choice for PATCH must be added. Also, a PATCH request is not
+  reported as EXTENSION_METHOD anymore. The code checking for this value
+  and then for the name of the method must now check for PATCH.
 
 Obsolescent features
 --------------------
@@ -87,13 +106,13 @@ GNU/Ada - GNAT
 XML/Ada (optional):
    https://github.com/AdaCore/xmlada
 
-   You need this library only for the AWS SOAP support.
+   You need this library only for the AWS SOAP and REST support.
 
 Libadalang/Ada (optional):
    https://www.adacore.com/libadalang
    https://github.com/AdaCore/libadalang
 
-   You need this library only for the AWS WSDL support.
+   You need this library only for the ada2wsdl and ada2openapi tools.
 
 OpenSSL (optional):
 
