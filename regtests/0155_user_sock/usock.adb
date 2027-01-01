@@ -1,7 +1,7 @@
 ------------------------------------------------------------------------------
 --                              Ada Web Server                              --
 --                                                                          --
---                     Copyright (C) 2006-2016, AdaCore                     --
+--                     Copyright (C) 2006-2027, AdaCore                     --
 --                                                                          --
 --  This is free software;  you can redistribute it  and/or modify it       --
 --  under terms of the  GNU General Public License as published  by the     --
@@ -35,7 +35,6 @@ package body USock is
    Chunk_Size : constant := 10;
 
    Done       : Boolean := False;
-   Data_Sent  : Boolean := False;
 
    type UString is array (Positive range <>) of Unbounded_String;
 
@@ -66,7 +65,8 @@ package body USock is
 
       procedure Shutdown;
 
-      procedure Increment_Shutdown;
+      procedure Increment_Shutdown (First : out Boolean);
+      --  Count a socket shutdown, First is True for the first one
 
       function Shutdown_Counter return Natural;
 
@@ -88,8 +88,9 @@ package body USock is
       -- Increment_Shutdown --
       ------------------------
 
-      procedure Increment_Shutdown is
+      procedure Increment_Shutdown (First : out Boolean) is
       begin
+         First := Count = 0;
          Count := Count + 1;
       end Increment_Shutdown;
 
@@ -224,10 +225,18 @@ package body USock is
       How    : Net.Shutmode_Type := Net.Shut_Read_Write)
    is
       pragma Unreferenced (Socket);
+
+      First : Boolean;
    begin
-      if Data_Sent then
-         Data.Increment_Shutdown;
-      else
+      --  The first shutdown comes from the server shutdown and always happens
+      --  before the accept of the request as it opens the Ready entry. The
+      --  other ones are done while the request is handled by another task,
+      --  their order with the other outputs is not known. They are only
+      --  counted here, see Display_Shutdown.
+
+      Data.Increment_Shutdown (First);
+
+      if First then
          Text_IO.Put_Line ("Shutdown on U_Socket");
       end if;
 
@@ -273,8 +282,6 @@ package body USock is
       end;
       Text_IO.Put_Line ("--");
       Last := Data'Last;
-
-      Data_Sent := True;
    end Send;
 
    ---------------
@@ -504,7 +511,7 @@ package body USock is
 
    procedure Display_Shutdown is
    begin
-      for K in 1 .. Data.Shutdown_Counter loop
+      for K in 2 .. Data.Shutdown_Counter loop
          Text_IO.Put_Line ("Shutdown on U_Socket");
       end loop;
    end Display_Shutdown;
